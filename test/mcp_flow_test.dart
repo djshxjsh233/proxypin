@@ -171,7 +171,7 @@ void main() {
     check(actionNames.contains('clear_session'), 'actions include clear_session');
     check(!actionNames.contains('toggle_recording'), 'actions deduped toggle_recording');
     check(actionNames.contains('get_script_detail'), 'actions include get_script_detail');
-    for (var type in ['breakpoint', 'block', 'map_local', 'redirect', 'script']) {
+    for (var type in ['breakpoint', 'block', 'map_local', 'redirect', 'rewrite']) {
       check(actionNames.contains('update_$type'), 'actions include update_$type');
     }
 
