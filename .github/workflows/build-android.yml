@@ -27,11 +27,8 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install Android SDK platform 37 + test native deps
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;37.0.0"
-          sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libxi-dev libayatana-appindicator3-dev
+      - name: Install test native deps (AGP auto-provisions Android SDK)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libxi-dev libayatana-appindicator3-dev
 
       - name: Flutter info
         run: |
