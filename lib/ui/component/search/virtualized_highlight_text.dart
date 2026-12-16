@@ -257,12 +257,9 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
     }
 
     try {
-      await itemScrollController.scrollTo(
-        index: chunkIndex,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        alignment: alignment,
-      );
+      // 先 jumpTo 保证目标行进入构建范围，再动画微调；仅 scrollTo 在目标远离
+      // 当前视口且 item 高度未测时可能停在中途，匹配行不出现在树中。
+      itemScrollController.jumpTo(index: chunkIndex, alignment: alignment);
 
       // 只在滚动成功后更新 lastScrolled，避免失败后丢失同一索引的重试机会。
       _lastScrolledMatchIndex = matchIndex;
