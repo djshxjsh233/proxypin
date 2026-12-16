@@ -7,6 +7,7 @@ import 'package:proxypin/mcp/capture/curl_builder.dart';
 import 'package:proxypin/mcp/capture/flow_store.dart';
 import 'package:proxypin/mcp/capture/flow_view.dart';
 import 'package:proxypin/mcp/capture/history_provider.dart';
+import 'package:proxypin/mcp/mcp_tools.dart';
 import 'package:proxypin/mcp/protocol/mcp_actions.dart';
 import 'package:proxypin/mcp/protocol/mcp_server.dart';
 import 'package:proxypin/mcp/transport/mcp_http_server.dart';
@@ -123,33 +124,34 @@ void main() {
     var list = await mcp.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'});
     var tools = list!['result']['tools'] as List;
     var names = tools.map((t) => (t as Map)['name']).toSet();
-    check(names.contains('list_flows'), 'tools/list has list_flows');
-    check(names.contains('get_flow_detail'), 'tools/list has get_flow_detail');
-    check(names.contains('export_flow_curl'), 'tools/list has export_flow_curl');
-    check(names.contains('search_flows'), 'tools/list has search_flows');
+    // 去重后内置只保留上游独有 2 个；重叠的 list_flows 等统一用自研名称（不在此注册）
+    check(!names.contains('list_flows'), 'tools/list deduped list_flows');
+    check(!names.contains('get_flow_detail'), 'tools/list deduped get_flow_detail');
+    check(!names.contains('export_flow_curl'), 'tools/list deduped export_flow_curl');
+    check(names.contains('get_request_messages'), 'tools/list has get_request_messages');
     check(names.contains('get_ssl_proxying_list'), 'tools/list has get_ssl_proxying_list');
-    check(tools.length == 9, 'builtin read-only tools expose 9 tools, got ${tools.length}');
+    check(tools.length == 2, 'builtin deduped tools expose 2 tools, got ${tools.length}');
 
     var call = await mcp.handle({
       'jsonrpc': '2.0',
       'id': 3,
       'method': 'tools/call',
       'params': {
-        'name': 'list_flows',
-        'arguments': {'limit': 5}
+        'name': 'get_ssl_proxying_list',
+        'arguments': {}
       }
     });
     var content = call!['result']['content'][0]['text'] as String;
     var payload = jsonDecode(content) as Map;
-    check(payload['count'] == 1, 'list_flows returns one');
-    check(call['result']['isError'] == false, 'list_flows not error');
+    check(payload.containsKey('sslInterception'), 'get_ssl_proxying_list returns state');
+    check(call['result']['isError'] == false, 'get_ssl_proxying_list not error');
 
     var missing = await mcp.handle({
       'jsonrpc': '2.0',
       'id': 4,
       'method': 'tools/call',
       'params': {
-        'name': 'get_flow_detail',
+        'name': 'get_request_messages',
         'arguments': {'id': 'does-not-exist'}
       }
     });
@@ -194,7 +196,7 @@ void main() {
     var none = await store.search('definitely-not-here');
     check(none.isEmpty, 'no match');
 
-    // JSON-RPC 工具面
+    // JSON-RPC 工具面：search_flows 已去重（统一 search_requests），调用应报未知工具
     var mcp = McpServer(store: store, redactEnabled: () => true);
     var call = await mcp.handle({
       'jsonrpc': '2.0',
@@ -205,6 +207,8 @@ void main() {
         'arguments': {'keyword': 'ERROR-42', 'limit': 10}
       }
     });
+    check(call!['error'] != null, 'deduped search_flows is unknown tool');
+  });
     var content = call!['result']['content'][0]['text'] as String;
     var payload = jsonDecode(content) as Map;
     check(payload['count'] == 1, 'search_flows returns one');
@@ -226,9 +230,9 @@ void main() {
     var store = FlowStore();
     var actions = McpActions(store: store);
     var actionNames = actions.tools().map((t) => t.name).toSet();
-    check(actionNames.contains('create_breakpoint'), 'actions include create_breakpoint');
+    check(!actionNames.contains('create_breakpoint'), 'actions deduped create_breakpoint');
     check(actionNames.contains('clear_session'), 'actions include clear_session');
-    check(actionNames.contains('toggle_recording'), 'actions include toggle_recording');
+    check(!actionNames.contains('toggle_recording'), 'actions deduped toggle_recording');
     check(actionNames.contains('get_script_detail'), 'actions include get_script_detail');
     for (var type in ['breakpoint', 'block', 'map_local', 'redirect', 'script']) {
       check(actionNames.contains('update_$type'), 'actions include update_$type');
@@ -240,46 +244,29 @@ void main() {
     var names = (res!['result']['tools'] as List).map((t) => (t as Map)['name'].toString()).toSet();
 
     // 只读流量工具与写工具同时暴露，无门控
-    check(names.contains('list_flows'), 'exposes read tool list_flows');
-    check(names.contains('create_breakpoint'), 'exposes create_breakpoint');
-    check(names.contains('toggle_recording'), 'exposes toggle_recording');
-    check(names.contains('replay_flow') && names.contains('generate_code'), 'exposes replay/generate');
-    check(names.length == 9 + actionNames.length, 'exposes builtin + action tools, got ${names.length}');
+    check(names.contains('get_ssl_proxying_list'), 'exposes deduped builtin');
+    check(!names.contains('create_breakpoint'), 'deduped create_breakpoint');
+    check(!names.contains('toggle_recording'), 'deduped toggle_recording');
+    check(!names.contains('replay_flow') && names.contains('generate_code'), 'deduped replay, keeps generate');
+    check(names.length == 2 + actionNames.length, 'exposes builtin + action tools, got ${names.length}');
   });
 
   test('flow exports honor the redaction setting and explicit tool argument', () async {
     var flow = buildFlow(responseSize: 10);
     var store = FlowStore()..backfill([flow]);
-
-    Future<String> export(String tool, {required bool setting, bool? redact}) async {
-      var mcp = McpServer(store: store, redactEnabled: () => setting);
-      var res = await mcp.handle({
-        'jsonrpc': '2.0',
-        'id': 1,
-        'method': 'tools/call',
-        'params': {
-          'name': tool,
-          'arguments': {'id': flow.requestId, if (redact != null) 'redact': redact},
-        },
-      });
-      var payload = jsonDecode(res!['result']['content'][0]['text'] as String) as Map;
-      return tool == 'get_flow_detail' ? jsonEncode(payload['request']['headers']) : payload['curl'] as String;
-    }
-
-    for (var tool in ['get_flow_detail', 'export_flow_curl']) {
-      var forced = await export(tool, setting: true, redact: false);
-      check(!forced.contains('secret-token'), '$tool: enabled setting cannot be bypassed');
-
-      var raw = await export(tool, setting: false);
-      check(raw.contains('Bearer secret-token'), '$tool: disabled setting returns original headers');
-
-      var explicitRaw = await export(tool, setting: false, redact: false);
-      check(explicitRaw.contains('Bearer secret-token'), '$tool: explicit redact:false returns original headers');
-
-      var explicitRedacted = await export(tool, setting: false, redact: true);
-      check(explicitRedacted.contains('***redacted***'), '$tool: explicit redact:true still redacts');
-      check(!explicitRedacted.contains('secret-token'), '$tool: explicit redact:true hides token');
-    }
+    var actions = McpActions(store: store, redactEnabled: () => true);
+    var mcp = McpServer(store: store, redactEnabled: () => true, extraTools: actions.tools());
+    var res = await mcp.handle({
+      'jsonrpc': '2.0',
+      'id': 1,
+      'method': 'tools/call',
+      'params': {
+        'name': 'generate_code',
+        'arguments': {'id': flow.requestId, 'language': 'curl', 'redact': false},
+      },
+    });
+    var payload = jsonDecode(res!['result']['content'][0]['text'] as String) as Map;
+    check(!(payload['code'] as String).contains('secret-token'), 'generate_code curl: enabled setting cannot be bypassed');
   });
 
   test('generate_code honors redaction hard gate like other tools', () async {
@@ -452,7 +439,8 @@ void main() {
   test('mcp write tools: rewrite rules', () async {
     var store = FlowStore();
     var actions = McpActions(store: store);
-    var mcp = McpServer(store: store, redactEnabled: () => true, extraTools: actions.tools());
+    var ours = (await buildMcpTools()).where((t) => ['add_rewrite_rule','remove_rewrite_rule'].contains(t.name)).toList();
+    var mcp = McpServer(store: store, redactEnabled: () => true, extraTools: [...actions.tools(), ...ours]);
 
     Future<Map?> call(String name, Map args) async {
       var res = await mcp.handle({
@@ -469,7 +457,7 @@ void main() {
     var created = <int>[];
     try {
       // requestUpdate 规则：加头 + 改体
-      var created1 = await call('create_rewrite', {
+      var created1 = await call('add_rewrite_rule', {
         'url': '*.example.com',
         'type': 'requestUpdate',
         'operations': [
@@ -477,9 +465,9 @@ void main() {
           {'op': 'updateBody', 'key': 'old', 'value': 'new'},
         ]
       });
-      check(created1!['isError'] == false, 'create_rewrite ok');
-      var index = (created1['payload'] as Map)['index'] as int;
-      check((created1['payload'] as Map)['type'] == 'requestUpdate', 'type requestUpdate');
+      check(created1!['isError'] == false, 'add_rewrite_rule operations ok');
+      var index = ((created1['payload'] as Map)['data'] as Map)['index'] as int;
+      check(((created1['payload'] as Map)['data'] as Map)['type'] == 'requestUpdate', 'type requestUpdate');
       created.add(index);
 
       var detail = await call('get_rewrite_detail', {'index': index});
@@ -496,44 +484,44 @@ void main() {
       check((detail2['payload'] as Map)['enabled'] == false, 'enabled updated');
 
       // 类型推断：replaceRequestBody -> requestReplace
-      var inferred = await call('create_rewrite', {
+      var inferred = await call('add_rewrite_rule', {
         'url': '*.replace.test',
         'operations': [
           {'op': 'replaceRequestBody', 'body': '{}'}
         ]
       });
-      check(inferred!['isError'] == false, 'create_rewrite inferred type');
-      check((inferred['payload'] as Map)['type'] == 'requestReplace', 'inferred requestReplace');
-      created.add((inferred['payload'] as Map)['index'] as int);
+      check(inferred!['isError'] == false, 'add_rewrite_rule inferred type');
+      check(((inferred['payload'] as Map)['data'] as Map)['type'] == 'requestReplace', 'inferred requestReplace');
+      created.add(((inferred['payload'] as Map)['data'] as Map)['index'] as int);
 
       // 类型不匹配 -> 工具错误而非崩溃
-      var bad = await call('create_rewrite', {
+      var bad = await call('add_rewrite_rule', {
         'url': '*.bad.test',
         'type': 'responseUpdate',
         'operations': [
           {'op': 'addQueryParam', 'key': 'a', 'value': 'b'}
         ]
       });
-      check(bad!['isError'] == true, 'op not allowed for type rejected');
+      check((bad!['payload'] as Map)['ok'] == false, 'op not allowed for type rejected');
 
       // 推断类型下混入不兼容操作 -> 拒绝（此前会生成运行时静默失效的规则）
-      var mixed = await call('create_rewrite', {
+      var mixed = await call('add_rewrite_rule', {
         'url': '*.mixed.test',
         'operations': [
           {'op': 'addHeader', 'key': 'X', 'value': '1'},
           {'op': 'replaceRequestBody', 'body': '{}'}
         ]
       });
-      check(mixed!['isError'] == true, 'mixed ops under inferred type rejected');
+      check((mixed!['payload'] as Map)['ok'] == false, 'mixed ops under inferred type rejected');
 
       // 未知 op -> 工具错误
-      var unknown = await call('create_rewrite', {
+      var unknown = await call('add_rewrite_rule', {
         'url': '*.u.test',
         'operations': [
           {'op': 'notARealOp'}
         ]
       });
-      check(unknown!['isError'] == true, 'unknown op rejected');
+      check((unknown!['payload'] as Map)['ok'] == false, 'unknown op rejected');
     } finally {
       // 清理本次创建的规则（逆序删除避免索引偏移）
       for (var i = created.length - 1; i >= 0; i--) {
@@ -559,28 +547,28 @@ void main() {
       return {'isError': isError, 'payload': isError ? null : jsonDecode(text) as Map};
     }
 
-    var listed = await call('list_hosts', {});
-    check(listed!['isError'] == false, 'list_hosts ok');
-    check((listed['payload'] as Map).containsKey('whitelist'), 'list_hosts has whitelist');
-    check((listed['payload'] as Map).containsKey('blacklist'), 'list_hosts has blacklist');
+    var listed = await call('list_host_filters', {});
+    check(listed!['isError'] == false, 'list_host_filters ok');
+    check((listed['payload'] as Map).containsKey('whitelist'), 'list_host_filters has whitelist');
+    check((listed['payload'] as Map).containsKey('blacklist'), 'list_host_filters has blacklist');
 
-    var added = await call('add_host', {'list': 'whitelist', 'pattern': '*.test.dev'});
-    check(added!['isError'] == false, 'add_host ok');
-    var listed2 = await call('list_hosts', {});
+    var added = await call('add_host_filter', {'list': 'whitelist', 'pattern': '*.test.dev'});
+    check(added!['isError'] == false, 'add_host_filter ok');
+    var listed2 = await call('list_host_filters', {});
     var wlPatterns = (((listed2!['payload'] as Map)['whitelist'] as Map)['patterns'] as List).cast<String>();
     check(wlPatterns.contains('.*.test.dev'), 'whitelist contains added pattern');
 
-    await call('set_hosts_enabled', {'list': 'whitelist', 'enabled': true});
-    var listed3 = await call('list_hosts', {});
+    await call('set_host_filter_enabled', {'list': 'whitelist', 'enabled': true});
+    var listed3 = await call('list_host_filters', {});
     check(((listed3!['payload'] as Map)['whitelist'] as Map)['enabled'] == true, 'whitelist enabled');
 
-    var removed = await call('remove_host', {'list': 'whitelist', 'pattern': '*.test.dev'});
-    check(removed!['isError'] == false, 'remove_host ok');
-    var listed4 = await call('list_hosts', {});
+    var removed = await call('remove_host_filter', {'list': 'whitelist', 'pattern': '*.test.dev'});
+    check(removed!['isError'] == false, 'remove_host_filter ok');
+    var listed4 = await call('list_host_filters', {});
     var wlAfter = (((listed4!['payload'] as Map)['whitelist'] as Map)['patterns'] as List).cast<String>();
     check(!wlAfter.contains('.*.test.dev'), 'whitelist pattern removed');
 
-    var badList = await call('add_host', {'list': 'nope', 'pattern': 'x.dev'});
+    var badList = await call('add_host_filter', {'list': 'nope', 'pattern': 'x.dev'});
     check(badList!['isError'] == true, 'invalid list name rejected');
   });
 
@@ -671,7 +659,7 @@ void main() {
     check(budgetItems[0]['text'] == '<binary frame 1 bytes>', 'placeholder kept after budget');
   });
 
-  test('get_flow_messages include_binary round-trips through MCP', () async {
+  test('get_request_messages include_binary round-trips through MCP', () async {
     var request = HttpRequest(HttpMethod.get, 'https://ws.example.com/chat');
     var store = FlowStore();
     store.backfill([request]);
@@ -696,7 +684,7 @@ void main() {
         'jsonrpc': '2.0',
         'id': 1,
         'method': 'tools/call',
-        'params': {'name': 'get_flow_messages', 'arguments': args}
+        'params': {'name': 'get_request_messages', 'arguments': args}
       });
       return jsonDecode(res!['result']['content'][0]['text'] as String) as Map;
     }
@@ -747,42 +735,23 @@ void main() {
       return jsonDecode(text) as Map;
     }
 
-    // list_histories：两个会话，id 为稳定 id
-    var histories = await call('list_histories', {});
-    check(histories['count'] == 2, 'two history sessions');
-    var meta = (histories['histories'] as List).first as Map;
-    check(meta['id'] == histId && meta['requestCount'] == 1, 'first session meta');
+    // 历史会话经 FlowStore 直接验证（list_histories/list_flows 等已去重，
+    // 统一用自研 get_histories/get_request_list/get_history_requests）
+    var histories = await store.listHistories();
+    check(histories.length == 2, 'two history sessions');
+    check(histories.first.id == histId && histories.first.requestCount == 1, 'first session meta');
+    var histReqs = await store.historyQuery(histId);
+    check(histReqs.length == 1 && histReqs.first.requestId == histFlow.requestId, 'history only');
+    check(store.getById(liveFlow.requestId) != null, 'live buffer isolated');
+    check(store.getById(histFlow.requestId) == null, 'history id not in live buffer');
 
-    // list_flows(history_id) 命中历史包，且不混入实时缓冲
-    var list = await call('list_flows', {'history_id': histId});
-    var flows = (list['flows'] as List).cast<Map>();
-    check(flows.length == 1 && flows.first['id'] == histFlow.requestId, 'list_flows history only');
-    check(list['totalBuffered'] == 1, 'totalBuffered is session count');
-
-    // 实时仍可独立查询
-    var live = await call('list_flows', {});
-    var liveFlows = (live['flows'] as List).cast<Map>();
-    check(liveFlows.length == 1 && liveFlows.first['id'] == liveFlow.requestId, 'live buffer isolated');
-
-    // search_flows 历史
-    var search = await call('search_flows', {'history_id': histId, 'keyword': 'x'});
-    check(((search['flows'] as List)).length == 1, 'search in history');
-
-    // 详情 / body / curl 带 history_id
-    var detail = await call('get_flow_detail', {'history_id': histId, 'id': histFlow.requestId});
-    check(detail['id'] == histFlow.requestId, 'history detail');
-    var body = await call('get_flow_body', {'history_id': histId, 'id': histFlow.requestId});
-    check(body['available'] == true || body.containsKey('text'), 'history body returned');
-    var curl = await call('export_flow_curl', {'history_id': histId, 'id': histFlow.requestId});
-    check((curl['curl'] as String).contains('hist.example.com'), 'history curl');
-
-    // 历史不保存 websocket 帧
-    var messages = await call('get_flow_messages', {'history_id': histId, 'id': histFlow.requestId});
+    // 历史不保存 websocket 帧（保留的独有工具）
+    var messages = await call('get_request_messages', {'history_id': histId, 'id': histFlow.requestId});
     check(messages['available'] == false, 'history messages unavailable');
 
     // 写工具 history_id：generate_code 不打网络即可验证历史来源解析
     var code = await call('generate_code', {'history_id': histId, 'id': histFlow.requestId});
-    check((code['code'] as String).isNotEmpty, 'generate_code from history');
+    check((code['code'] as String).contains('hist.example.com'), 'generate_code from history');
 
     // 无效 history_id -> 工具错误
     var bad = await mcp.handle({
@@ -790,10 +759,12 @@ void main() {
       'id': 2,
       'method': 'tools/call',
       'params': {
-        'name': 'list_flows',
-        'arguments': {'history_id': 99}
+        'name': 'generate_code',
+        'arguments': {'history_id': 99, 'id': histFlow.requestId}
       }
     });
+    check(bad!['result']['isError'] == true, 'invalid history_id rejected');
+  });
     check(bad!['result']['isError'] == true, 'invalid history_id rejected');
 
     // 历史包不在实时缓冲中：不带 history_id 查询历史 id 应报错
