@@ -44,7 +44,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Test
-        run: flutter test --timeout 90s --concurrency 4
+        run: flutter test --timeout 90s --concurrency 1
 
       - name: Restore fixed release signing
         env:
