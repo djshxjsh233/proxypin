@@ -62,37 +62,28 @@ class McpActions {
   /// 生效脱敏状态：开启时工具参数无法关闭；关闭后遵循参数，与 McpServer 保持一致。
   bool _effectiveRedact(dynamic arg) => (redactEnabled ?? () => true)() || arg == true;
 
+  /// 去重后仅保留上游独有、我们 64 工具没有对应功能者（对照表见 docs/mcp-tool-dedupe.md）。
+  /// 与自研重叠的上游工具（create_*=add_*、list_rules、replay_flow、toggle_recording 等）不注册，
+  /// 统一用自研名称，避免同一功能两个入口。
+  /// 供自研 add_rewrite_rule 在传 operations 时复用上游的操作解析/校验（不单独注册 create_rewrite）。
+  Future<dynamic> createRewriteWithOperations(Map<String, dynamic> args) => _createRewrite().handler(args);
+
   List<McpTool> tools() => [
-        _listRules(),
-        _toggleRecording(),
-        _createBreakpoint(),
         _updateBreakpoint(),
-        _removeBreakpoint(),
-        _createBlock(),
         _updateBlock(),
-        _removeBlock(),
-        _createMapLocal(),
         _updateMapLocal(),
-        _removeMapRule(),
-        _createRedirect(),
         _updateRedirect(),
-        _removeRewriteRule(),
-        _createRewrite(),
         _updateRewrite(),
         _getRewriteDetail(),
         _listHosts(),
         _addHost(),
         _removeHost(),
         _setHostsEnabled(),
-        _createScript(),
-        _updateScript(),
         _getScriptTemplate(),
         _getScriptDetail(),
-        _removeScript(),
         _enableSslProxying(),
         _setSystemProxy(),
         _getCertificateStatus(),
-        _replayFlow(),
         _sendRequest(),
         _addFavorite(),
         _clearSession(),
@@ -108,7 +99,7 @@ class McpActions {
     if (historyId != null) {
       var histories = await store.listHistories();
       if (!histories.any((m) => m.id == historyId)) {
-        throw ToolException('History not found: $historyId (call list_histories for valid ids)');
+        throw ToolException('History not found: $historyId (call get_histories for valid ids)');
       }
       request = await store.historyGetById(historyId, id);
       if (request == null) throw ToolException('Flow not found in history $historyId: $id');
@@ -783,7 +774,7 @@ class McpActions {
   }
 
   McpTool _listHosts() => McpTool(
-        name: 'list_hosts',
+        name: 'list_host_filters',
         description:
             'List host filter lists. Whitelist (when enabled) captures ONLY the listed hosts; blacklist skips the listed hosts. Returns patterns and enabled state for each list.',
         inputSchema: {'type': 'object', 'properties': {}},
@@ -799,7 +790,7 @@ class McpActions {
       );
 
   McpTool _addHost() => McpTool(
-        name: 'add_host',
+        name: 'add_host_filter',
         description: 'Add a host pattern to the whitelist or blacklist. `*` is a wildcard, e.g. "*.example.com".',
         inputSchema: {
           'type': 'object',
@@ -822,7 +813,7 @@ class McpActions {
       );
 
   McpTool _removeHost() => McpTool(
-        name: 'remove_host',
+        name: 'remove_host_filter',
         description: 'Remove a host pattern from the whitelist or blacklist.',
         inputSchema: {
           'type': 'object',
@@ -845,7 +836,7 @@ class McpActions {
       );
 
   McpTool _setHostsEnabled() => McpTool(
-        name: 'set_hosts_enabled',
+        name: 'set_host_filter_enabled',
         description: 'Enable or disable a host filter list (whitelist/blacklist).',
         inputSchema: {
           'type': 'object',
@@ -1120,7 +1111,7 @@ class McpActions {
             'id': {'type': 'string'},
             'history_id': {
               'type': 'integer',
-              'description': 'Saved history session id from list_histories; omit for live capture'
+              'description': 'Saved history session id from get_histories; omit for live capture'
             },
           },
           'required': ['id'],
@@ -1174,7 +1165,7 @@ class McpActions {
             'id': {'type': 'string'},
             'history_id': {
               'type': 'integer',
-              'description': 'Saved history session id from list_histories; omit for live capture'
+              'description': 'Saved history session id from get_histories; omit for live capture'
             },
           },
           'required': ['id'],
@@ -1209,7 +1200,7 @@ class McpActions {
             'id': {'type': 'string'},
             'history_id': {
               'type': 'integer',
-              'description': 'Saved history session id from list_histories; omit for live capture'
+              'description': 'Saved history session id from get_histories; omit for live capture'
             },
             'language': {'type': 'string', 'enum': ['curl', 'fetch', 'python']},
             'redact': {
