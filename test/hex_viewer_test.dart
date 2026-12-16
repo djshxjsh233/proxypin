@@ -808,7 +808,7 @@ void main() async {
 
       await tester.pumpWidget(frame(octetMessage(String.fromCharCodes(List.generate(2000, (i) => 65 + i % 26)))));
       // 先完成 l10n deferred 加载，Text tab（小文本走旧高亮组件）随之构建；此时 Hex 尚未访问。
-      await pumpUntil(tester, () => find.byType(HighlightTextWidget).evaluate().isNotEmpty);
+      await pumpUntil(tester, () => find.byType(FormattedCodeViewer).evaluate().isNotEmpty);
 
       // 初始只构建了 Text tab，Hex 尚未访问，不应存在于树中。
       expect(find.byType(HexViewer, skipOffstage: false), findsNothing);
@@ -837,10 +837,10 @@ void main() async {
       final offstage = tester
           .widget<Offstage>(find.ancestor(of: hiddenHex, matching: find.byType(Offstage, skipOffstage: false)).first);
       expect(offstage.offstage, isTrue);
-      // Text tab 是小文本，走旧高亮组件不进 code_forge；树中只有 Hex 一个 code_forge 查看器。
-      expect(find.byType(FormattedCodeViewer, skipOffstage: false), findsNothing);
-      expect(find.byType(HighlightTextWidget, skipOffstage: false), findsOneWidget);
-      expect(find.byType(CodeForgeReadOnlyViewer, skipOffstage: false), findsOneWidget);
+      // Text tab 走 FormattedCodeViewer/code_forge，与 Hex 各一个只读查看器。
+      expect(find.byType(FormattedCodeViewer, skipOffstage: false), findsOneWidget);
+      expect(find.byType(HighlightTextWidget, skipOffstage: false), findsNothing);
+      expect(find.byType(CodeForgeReadOnlyViewer, skipOffstage: false), findsNWidgets(2));
 
       // 切回 Hex：同一个 State（不是重新挂载），滚动偏移原样保留。
       await tester.tap(find.text('Hex'));
@@ -859,7 +859,7 @@ void main() async {
       final first = octetMessage('first message body');
       await tester.pumpWidget(frame(first));
       // 先完成 l10n deferred 加载，小文本 Text tab 走旧高亮组件。
-      await pumpUntil(tester, () => find.byType(HighlightTextWidget).evaluate().isNotEmpty);
+      await pumpUntil(tester, () => find.byType(FormattedCodeViewer).evaluate().isNotEmpty);
       await tester.tap(find.text('Hex'));
       // Text tab 已持有一个 CodeForge，限定在 HexViewer 子树内等待 Hex 编辑器。
       await pumpUntil(tester, () => hexCodeForge().evaluate().isNotEmpty);
@@ -875,13 +875,13 @@ void main() async {
       expect(find.byType(HexViewer, skipOffstage: false), findsOneWidget);
       final secondState = tester.state<HexViewerState>(find.byType(HexViewer));
       expect(secondState, isNot(same(firstState)));
-      // Text tab 尚未访问，懒构建下不应存在于树中（小文本将走旧高亮组件）。
-      expect(find.byType(HighlightTextWidget, skipOffstage: false), findsNothing);
+      // Text tab 尚未访问，懒构建下不应存在于树中。
+      expect(find.byType(FormattedCodeViewer, skipOffstage: false), findsNothing);
 
       // 切到 Text 才首次构建该查看器，验证新消息的懒构建语义没有被旧缓存破坏。
       await tester.tap(find.text('Text'));
-      await pumpUntil(tester, () => find.byType(HighlightTextWidget).evaluate().isNotEmpty);
-      expect(find.byType(HighlightTextWidget), findsOneWidget);
+      await pumpUntil(tester, () => find.byType(FormattedCodeViewer).evaluate().isNotEmpty);
+      expect(find.byType(FormattedCodeViewer), findsOneWidget);
     });
 
     testWidgets('hidden viewers do not overwrite the shared search count', (tester) async {
