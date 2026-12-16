@@ -119,8 +119,8 @@ class SearchTextController extends ValueNotifier<SearchSettings> with WidgetsBin
     logger.d('Disposing SearchTextController');
     removeSearchOverlay();
     patternController.dispose();
-    totalMatchCount.close();
-    currentMatchIndex.close();
+    // Rx 不在此关闭：Obx 订阅者可能比控制器晚 dispose，GetX close 后其
+    // removeSubscription 会空指针；Rx 随控制器一起被 GC 即可。
     super.dispose();
   }
 
