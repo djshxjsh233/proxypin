@@ -56,6 +56,7 @@ class DesktopTrayManager with TrayListener {
   }
 
   Future<void> exitApp() async {
+    if (!_initialized) return;
     try {
       trayManager.removeListener(this);
       await trayManager.destroy().timeout(const Duration(seconds: 2));
