@@ -380,7 +380,7 @@ void main() async {
 
       // 重连后拖拽应建立非折叠选区，且不再抛 attached 断言/空指针。
       final editorRect = tester.getRect(find.byType(CodeForge));
-      final start = editorRect.topLeft + const Offset(120, 30);
+      final start = editorRect.topLeft + const Offset(300, 30);
       final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
       for (final delta in [const Offset(60, 40), const Offset(120, 80), const Offset(180, 120), const Offset(240, 160)]) {
         await gesture.moveTo(start + delta);
