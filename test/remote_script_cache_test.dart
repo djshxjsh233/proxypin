@@ -14,8 +14,15 @@ void main() {
   late ScriptManager scriptManager;
 
   setUpAll(() async {
-    if (!Platform.isLinux) {
+    {
       messenger.setMockMethodCallHandler(const MethodChannel('dev.fluttercommunity.plus/device_info'), (call) async {
+        if (Platform.isLinux) {
+          return {
+            'name': 'test', 'version': '1', 'id': 'test', 'idLike': <String>[],
+            'versionCodename': null, 'versionId': '1', 'prettyName': 'test',
+            'buildId': null, 'variant': null, 'variantId': null, 'machineId': 'test',
+          };
+        }
         if (Platform.isWindows) {
           return {'computerName': 'test', 'numberOfCores': 1, 'systemMemoryInMegabytes': 1024, 'deviceId': 'test'};
         }
