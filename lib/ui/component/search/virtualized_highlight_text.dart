@@ -214,6 +214,9 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
     // 等两帧：搜索激活时 chunkLines 会从大块切到逐行，列表 itemCount 变化后
     // 需要一帧完成新布局，jumpTo 才不会被旧布局吞掉。
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // addPostFrameCallback 本身不请求帧，必须显式 scheduleFrame，
+      // 否则静止界面下第二帧永远不来、滚动不执行。
+      WidgetsBinding.instance.scheduleFrame();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || requestId != _scrollRequestId) {
           return;
