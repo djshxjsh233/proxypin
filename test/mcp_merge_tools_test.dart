@@ -37,19 +37,55 @@ void main() {
     ]) {
       expect(names, contains(name), reason: 'missing self-developed tool $name');
     }
-    // 上游吸收
+    // 上游独有保留（去重后 21 个）
+    for (var name in [
+      'get_request_messages',
+      'get_ssl_proxying_list',
+      'update_breakpoint',
+      'update_block',
+      'update_map_local',
+      'update_redirect',
+      'update_rewrite',
+      'get_rewrite_detail',
+      'list_host_filters',
+      'add_host_filter',
+      'remove_host_filter',
+      'set_host_filter_enabled',
+      'get_script_template',
+      'get_script_detail',
+      'enable_ssl_proxying',
+      'set_system_proxy',
+      'get_certificate_status',
+      'send_request',
+      'add_favorite',
+      'clear_session',
+      'generate_code',
+    ]) {
+      expect(names, contains(name), reason: 'missing upstream-unique tool $name');
+    }
+    // 与自研重叠的上游工具不得注册（只保留自研名称）
     for (var name in [
       'list_flows',
+      'search_flows',
+      'get_flow_detail',
+      'get_flow_body',
+      'get_flow_messages',
+      'list_histories',
       'export_flow_curl',
-      'generate_code',
-      'get_certificate_status',
-      'get_ssl_proxying_list',
-      'send_request',
-      'clear_session',
-      'add_favorite',
-      'set_system_proxy',
+      'list_rules',
+      'create_breakpoint',
+      'create_block',
+      'remove_block',
+      'create_map_local',
+      'create_redirect',
+      'create_rewrite',
+      'create_script',
+      'update_script',
+      'toggle_recording',
+      'set_hosts_enabled',
+      'replay_flow',
     ]) {
-      expect(names, contains(name), reason: 'missing upstream tool $name');
+      expect(names, isNot(contains(name)), reason: 'overlapping upstream tool must be deduped: $name');
     }
     // 新增功能对应工具
     for (var name in [
@@ -74,6 +110,7 @@ void main() {
     ]) {
       expect(names, contains(name), reason: 'missing new-feature tool $name');
     }
-    expect(names.length, greaterThanOrEqualTo(110));
+    // 自研 64 + 新增功能 18 + 上游独有 21 = 103，无重叠
+    expect(names.length, 103);
   });
 }
