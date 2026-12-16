@@ -41,6 +41,7 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
   int _lastKnownMatchCount = -1;
   String _lastSearchSignature = '';
   bool _searchUpdateScheduled = false;
+  bool _searchUpdatePending = false;
   int _scrollRequestId = 0;
   String _selectedText = '';
   // 懒保活下只有活动查看器能回写共享搜索控制器；build 中随 ActiveViewerScope 更新。
@@ -170,12 +171,19 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
 
   void _updateSearchState(HighlightTextDocument document) {
     if (_searchUpdateScheduled) {
+      // 已有帧后回调排队时不能丢弃本次导航通知，标记待重跑
+      _searchUpdatePending = true;
       return;
     }
     _searchUpdateScheduled = true;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _searchUpdateScheduled = false;
+      if (_searchUpdatePending) {
+        _searchUpdatePending = false;
+        final doc = _cachedDocument;
+        if (doc != null) _updateSearchState(doc);
+      }
       if (!mounted || !_isActive) return;
       // 使用缓存的文档，确保使用最新的数据
       final cachedDoc = _cachedDocument;
