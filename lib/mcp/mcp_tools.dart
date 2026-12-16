@@ -27,6 +27,8 @@ import 'package:proxypin/network/channel/host_port.dart';
 import 'package:proxypin/storage/histories.dart';
 import 'package:proxypin/storage/path.dart';
 import 'package:proxypin/ui/mobile/mobile.dart';
+import 'package:proxypin/mcp/capture/flow_store.dart';
+import 'package:proxypin/mcp/protocol/mcp_actions.dart';
 import 'package:proxypin/mcp/protocol/mcp_tool.dart';
 
 /// 构建所有 MCP 工具定义。MCP server 通过 buildMcpTools() 一次性注册。
@@ -787,6 +789,7 @@ Future<List<McpTool>> buildMcpTools() async {
           'statusCode': {'type': 'integer', 'description': '替换响应状态码（responseReplace 时）'},
           'headers': {'type': 'object', 'description': '替换的响应/请求头（键值对）'},
           'redirectUrl': {'type': 'string', 'description': '重定向目标 URL（redirect 类型必填）'},
+          'operations': {'type': 'array', 'items': {'type': 'object'}, 'description': '可选高级操作列表（addHeader/updateBody 等，吸收上游 create_rewrite）；传了则按 operations 创建，ruleType 可省略自动推断'},
         },
         'required': ['url', 'ruleType'],
       },
@@ -828,6 +831,7 @@ Map<String, dynamic> _err(String msg) => {'ok': false, 'error': msg};
 Map<String, dynamic> _reqSummary(HttpRequest r) {
   final resp = r.response;
   return {
+    'id': r.requestId,
     'method': r.method.name,
     'url': r.requestUrl,
     'path': r.pathAndQuery,
@@ -919,6 +923,7 @@ Future<Map<String, dynamic>> _reqDetail(HttpRequest r) async {
     respDecryptedRule = dec.$3;
   }
   return {
+    'id': r.requestId,
     'method': r.method.name,
     'url': r.requestUrl,
     'path': r.pathAndQuery,
@@ -1591,6 +1596,17 @@ Future<Map<String, dynamic>> toolListRewriteRules(Map<String, dynamic> args) asy
 
 // ---- add_rewrite_rule ----
 Future<Map<String, dynamic>> toolAddRewriteRule(Map<String, dynamic> args) async {
+  // 高级 operations 吸收上游 create_rewrite 的解析校验，统一入口仍是 add_rewrite_rule
+  if (args['operations'] != null) {
+    try {
+      var merged = Map<String, dynamic>.of(args);
+      if (merged['type'] == null && merged['ruleType'] != null) merged['type'] = merged['ruleType'];
+      var result = await McpActions(store: FlowStore()).createRewriteWithOperations(merged);
+      return _ok(result);
+    } catch (e) {
+      return _err('add rewrite rule failed: $e');
+    }
+  }
   try {
     final m = await RequestRewriteManager.instance;
     final url = args['url'] as String? ?? '';
