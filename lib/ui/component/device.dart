@@ -5,6 +5,14 @@ import 'package:device_info_plus/device_info_plus.dart';
 class DeviceUtils {
   /// Get the device id
   static Future<String?> deviceId() async {
+    try {
+      return await _deviceId();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<String?> _deviceId() async {
     var deviceInfoPlugin = DeviceInfoPlugin();
     if (Platform.isAndroid) {
       return deviceInfoPlugin.androidInfo.then((it) => it.id);
