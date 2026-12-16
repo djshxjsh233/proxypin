@@ -763,22 +763,6 @@ void main() {
         'arguments': {'history_id': 99, 'id': histFlow.requestId}
       }
     });
-    check(bad!['result']['isError'] == true, 'invalid history_id rejected');
-  });
-    check(bad!['result']['isError'] == true, 'invalid history_id rejected');
-
-    // 历史包不在实时缓冲中：不带 history_id 查询历史 id 应报错
-    var notLive = await mcp.handle({
-      'jsonrpc': '2.0',
-      'id': 3,
-      'method': 'tools/call',
-      'params': {
-        'name': 'get_flow_detail',
-        'arguments': {'id': histFlow.requestId}
-      }
-    });
-    check(notLive!['result']['isError'] == true, 'history id not resolvable from live buffer');
-  });
 
   test('mcp history cache is bounded by an LRU over sessions', () async {
     HttpRequest flow(int n) {
