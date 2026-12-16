@@ -693,7 +693,17 @@ class CodeForgeReadOnlyViewerState extends State<CodeForgeReadOnlyViewer> {
                   thumbColor: theme.colorScheme.onSurface.withValues(alpha: 150 / 255),
                 ),
                 readOnly: true,
-                // 自研 code_forge fork 无 minimap 参数，合并后移除（手机端本就关闭）。
+                // code_forge 11.6 起 minimap 默认开启。桌面端宽屏保留这个 VSCode 风格缩略图；
+                // 手机端视口窄，浮层会压住正文且无横向空间，显式关闭。
+                enableMinimap: minimapEnabled,
+                // 视口位置指示块默认取前景色 withAlpha(30)（约 12% 不透明），偏淡看不清滚动位置；
+                // 提高到约 20%/33%，仍保留半透明以免遮住 minimap 镜像文字。手机端 minimap 关闭时不传。
+                minimapStyle: minimapEnabled
+                    ? MinimapStyle(
+                        overlayColor: theme.colorScheme.onSurface.withValues(alpha: 50 / 255),
+                        overlayHoverColor: theme.colorScheme.onSurface.withValues(alpha: 85 / 255),
+                      )
+                    : null,
                 // 仅在调用方提供 gutterBuilder 时启用行号槽；默认关闭，纯文本视图保持原样。
                 enableGutter: widget.gutterBuilder != null,
                 gutterBuilder: widget.gutterBuilder,
