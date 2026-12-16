@@ -379,9 +379,11 @@ void main() async {
       expect(controller.connection!.attached, isTrue);
 
       // 重连后拖拽应建立非折叠选区，且不再抛 attached 断言/空指针。
-      final gesture = await tester.startGesture(const Offset(200, 120), kind: PointerDeviceKind.mouse);
-      for (final offset in [const Offset(260, 160), const Offset(320, 200), const Offset(380, 240), const Offset(440, 280)]) {
-        await gesture.moveTo(offset);
+      final editorRect = tester.getRect(find.byType(CodeForge));
+      final start = editorRect.topLeft + const Offset(120, 30);
+      final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+      for (final delta in [const Offset(60, 40), const Offset(120, 80), const Offset(180, 120), const Offset(240, 160)]) {
+        await gesture.moveTo(start + delta);
         await tester.pump(const Duration(milliseconds: 50));
       }
       await gesture.up();
