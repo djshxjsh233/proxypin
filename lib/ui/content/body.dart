@@ -47,6 +47,7 @@ import 'package:proxypin/utils/platform.dart';
 import 'package:proxypin/utils/xml_formatter.dart';
 
 import '../component/json/json_text.dart';
+import 'formatted_code_viewer.dart';
 import 'hex_viewer.dart';
 import '../component/search/active_viewer_scope.dart';
 import '../component/search/highlight_text.dart';
@@ -901,10 +902,17 @@ class _BodyState extends State<_Body> {
     }
 
     if (type == ViewType.formUrl) {
-      return HighlightTextWidget(
-          text: _formatTextBodyIsolate({'type': type.name, 'body': message.getBodyString()}),
+      return FormattedCodeViewer.formUrl(
+          message: message,
           searchController: widget.searchController,
-          contextMenuBuilder: bodyContextMenu);
+          outerScrollController: widget.scrollController);
+    }
+
+    if (type == ViewType.text) {
+      return FormattedCodeViewer.text(
+          message: message,
+          searchController: widget.searchController,
+          outerScrollController: widget.scrollController);
     }
 
     return KeyedSubtree(
