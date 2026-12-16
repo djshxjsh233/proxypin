@@ -55,15 +55,14 @@ void main() async {
         tester.state<CodeForgeReadOnlyViewerState>(find.byType(CodeForgeReadOnlyViewer));
     expect(largeState.controller!.text.length, 150000);
 
-    // 切换到另一条消息：保活缓存整体清空，旧查看器 dispose；小文本回到旧高亮组件。
+    // 切换到另一条消息：保活缓存整体清空，旧查看器 dispose；小文本走 code_forge 软换行。
     await tester.pumpWidget(_wrap(HttpBodyWidget(httpMessage: small)));
-    for (var i = 0; i < 30 && find.byType(HighlightTextWidget).evaluate().isEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    await waitForCodeForge(tester);
 
-    expect(find.byType(CodeForge), findsNothing);
-    expect(find.byType(HighlightTextWidget), findsOneWidget);
-    expect(tester.widget<HighlightTextWidget>(find.byType(HighlightTextWidget)).text, 'small body');
+    expect(find.byType(CodeForge), findsOneWidget);
+    expect(
+        tester.state<CodeForgeReadOnlyViewerState>(find.byType(CodeForgeReadOnlyViewer)).controller!.text,
+        'small body');
     expect(tester.takeException(), isNull);
   });
 
