@@ -15,6 +15,8 @@
  */
 
 import 'dart:convert';
+import 'dart:io' show zlib;
+import 'dart:isolate';
 
 import 'package:proxypin/network/channel/host_port.dart';
 import 'package:proxypin/network/http/content_type.dart';
@@ -176,9 +178,42 @@ abstract class HttpMessage {
     return getBodyString();
   }
 
+  Future<List<int>?> decodeBodyBytes() async {
+    final bytes = body;
+    if (bytes == null || bytes.isEmpty) return bytes;
+    final encoding = headers.contentEncoding;
+    if (encoding == null || encoding.isEmpty || encoding == 'identity') return bytes;
+
+    final decoded = encoding == 'zstd' ? await zstdDecode(bytes) : await _decodeBodyInIsolate(bytes, encoding);
+    return identical(decoded, bytes) ? null : decoded;
+  }
+
+  static Future<List<int>?> _decodeBodyInIsolate(List<int> bytes, String encoding) => Isolate.run(() {
+        return switch (encoding) {
+          'gzip' => gzipDecode(bytes),
+          'br' => brDecode(bytes),
+          'deflate' => _decodeDeflate(bytes),
+          _ => null,
+        };
+      });
+
+  static List<int> _decodeDeflate(List<int> bytes) {
+    try {
+      return zlib.decode(bytes);
+    } on FormatException {
+      return zlibDecode(bytes);
+    }
+  }
+
   List<String> get cookies => headers.cookies;
 
   List<WebSocketFrame> messages = [];
+
+  /// SSE and websocket frames are not stored in [body].
+  String? get messagesText {
+    if (messages.isEmpty || (!isWebSocket && contentType != ContentType.sse)) return null;
+    return messages.map((e) => e.payloadDataAsString).join('\n');
+  }
 }
 
 ///HTTP请求。
@@ -202,6 +237,10 @@ class HttpRequest extends HttpMessage {
   HttpRequest(this.method, this._uri, {String protocolVersion = "HTTP/1.1"}) : super(protocolVersion);
 
   String? remoteDomain() {
+    if (protocolVersion == 'MQTT') {
+      final target = Uri.tryParse(uri);
+      return target == null ? null : 'mqtts://${target.host}:${target.port}';
+    }
     if (hostAndPort == null && HostAndPort.startsWithScheme(uri)) {
       try {
         var uri = Uri.parse(this.uri);
@@ -216,6 +255,7 @@ class HttpRequest extends HttpMessage {
 
   @override
   String get requestUrl {
+    if (protocolVersion == 'MQTT') return uri;
     if (HostAndPort.startsWithScheme(uri)) {
       return uri;
     }
@@ -451,6 +491,7 @@ class HttpResponse extends HttpMessage {
 
 ///HTTP请求方法。
 enum HttpMethod {
+  mqtt("MQTT"),
   get("GET"),
   post("POST"),
   put("PUT"),
@@ -478,7 +519,9 @@ enum HttpMethod {
   }
 
   static List<HttpMethod> methods() {
-    return values.where((method) => method != HttpMethod.propfind && method != HttpMethod.report).toList();
+    return values
+        .where((method) => method != HttpMethod.propfind && method != HttpMethod.report && method != HttpMethod.mqtt)
+        .toList();
   }
 }
 

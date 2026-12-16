@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -21,6 +22,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get requests => 'Tangkap';
 
   @override
+  String get navRequests => 'Permintaan';
+
+  @override
   String get favorites => 'Favorit';
 
   @override
@@ -31,6 +35,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get preference => 'Preferensi';
+
+  @override
+  String get preferenceShort => 'Preferences';
 
   @override
   String get feedback => 'Umpan balik';
@@ -61,9 +68,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get password => 'Kata sandi';
-
-  @override
-  String get proxySetting => 'Proxy Setting';
 
   @override
   String get setAs => 'Tetapkan sebagai ';
@@ -130,6 +134,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get themeDark => 'Gelap';
+
+  @override
+  String get amoledBlack => 'Hitam AMOLED';
 
   @override
   String get language => 'Bahasa';
@@ -274,6 +281,24 @@ class AppLocalizationsId extends AppLocalizations {
   String get requestMethod => 'Metode permintaan';
 
   @override
+  String get protocol => 'Protocol';
+
+  @override
+  String get size => 'Size';
+
+  @override
+  String get remoteAddress => 'Remote Address';
+
+  @override
+  String get requestTime => 'Request Time';
+
+  @override
+  String get app => 'App';
+
+  @override
+  String get requestUrl => 'Request URL';
+
+  @override
   String get param => 'Parameter';
 
   @override
@@ -307,6 +332,15 @@ class AppLocalizationsId extends AppLocalizations {
   String get edit => 'Edit';
 
   @override
+  String get moveUp => 'Naikkan';
+
+  @override
+  String get moveDown => 'Turunkan';
+
+  @override
+  String get dragSort => 'Drag to Sort';
+
+  @override
   String get disabled => 'Dinonaktifkan';
 
   @override
@@ -328,9 +362,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get replace => 'Ganti';
-
-  @override
-  String get clickEdit => 'Click Edit';
 
   @override
   String get refresh => 'Muat ulang';
@@ -454,6 +485,14 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get select => 'Pilih';
+
+  @override
+  String get selectAll => 'Pilih semua';
+
+  @override
+  String selectedItems(int count) {
+    return '$count dipilih';
+  }
 
   @override
   String get copy => 'Salin';
@@ -609,6 +648,18 @@ class AppLocalizationsId extends AppLocalizations {
   String get requestBody => 'Body permintaan';
 
   @override
+  String get queryParams => 'Query Params';
+
+  @override
+  String get path => 'Path';
+
+  @override
+  String get requestCookies => 'Request Cookies';
+
+  @override
+  String get responseCookies => 'Response Cookies';
+
+  @override
   String get responseBody => 'Body respons';
 
   @override
@@ -655,10 +706,31 @@ class AppLocalizationsId extends AppLocalizations {
   String get importCaP12 => 'Impor sertifikat root (.p12)';
 
   @override
-  String get trustCa => 'Percayai sertifikat';
+  String get clientCertificate => 'Client Certificate (mTLS)';
 
   @override
-  String get profileDownload => 'Profile Download';
+  String get legacyCaChainAuto => 'Auto (client matching)';
+
+  @override
+  String get legacyCaChainAutoShort => 'Auto';
+
+  @override
+  String get legacyCaChainOff => 'Off';
+
+  @override
+  String get legacyCaChainTitle => 'Signing chain';
+
+  @override
+  String get importClientCert => 'Import Client Certificate(.p12)';
+
+  @override
+  String get expires => 'Expires';
+
+  @override
+  String get expired => 'Expired';
+
+  @override
+  String get trustCa => 'Percayai sertifikat';
 
   @override
   String get exportCA => 'Ekspor sertifikat root';
@@ -768,9 +840,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get connect => 'Connect';
 
   @override
-  String get reconnect => 'Reconnect';
-
-  @override
   String remoteConnected(Object os) {
     return 'Connected $os, traffic will be forwarded to $os';
   }
@@ -780,9 +849,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get connectSuccess => 'Koneksi berhasil';
-
-  @override
-  String get connectedRemote => 'Connected to remote';
 
   @override
   String get connected => 'Tersambung';
@@ -851,6 +917,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get clearConfirmSubtitle => 'Tampilkan konfirmasi sebelum membersihkan tangkapan';
 
   @override
+  String get rememberSearch => 'Remember last search';
+
+  @override
+  String get rememberSearchSubtitle => 'Restore and apply the last search on startup';
+
+  @override
   String get unlimited => 'Tak terbatas';
 
   @override
@@ -912,13 +984,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get material3 => 'Material 3';
 
   @override
-  String get iosVpnBackgroundAudio =>
-      'After turning on packet capture, exit to the background. In order to maintain the main UI thread for network communication, a silent audio playback will be enabled to keep the main thread running. Otherwise, it will only run in the background for 30 seconds. Do you agree to play audio in the background after turning on packet capture?';
-
-  @override
-  String get markRead => 'Mark as read';
-
-  @override
   String get autoRead => 'Auto read';
 
   @override
@@ -955,6 +1020,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get certHashName => 'CA Hash Name';
 
   @override
+  String get certHashShort => 'CA Hash';
+
+  @override
   String get regExp => 'RegExp';
 
   @override
@@ -962,12 +1030,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get qrCode => 'QR Code';
-
-  @override
-  String get jsonViewer => 'JSON Viewer';
-
-  @override
-  String get xmlViewer => 'XML Viewer';
 
   @override
   String get textDiff => 'Text Diff';
@@ -1126,6 +1188,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get sponsorAfdian => 'AFDIAN';
 
   @override
+  String get meshPinSubtitle => 'Private mesh networking and remote desktop across your devices';
+
+  @override
+  String get privacy => 'Privacy';
+
+  @override
   String get privacyPolicy => 'Kebijakan privasi';
 
   @override
@@ -1187,6 +1255,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get envUsageHint => 'Gunakan %s di aturan atau baca/tulis context.env di skrip.';
 
   @override
+  String get envInsertBuiltIn => 'Insert built-in variable';
+
+  @override
   String get weakNetwork => 'Pembatasan Jaringan';
 
   @override
@@ -1218,4 +1289,243 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get weakNetworkRules => 'Aturan URL';
+
+  @override
+  String get mcpService => 'MCP Server';
+
+  @override
+  String get mcpServiceDescribe =>
+      'Menjalankan server HTTP lokal untuk komunikasi Model Context Protocol (MCP) dengan alat AI seperti Claude.';
+
+  @override
+  String get mcpEnable => 'Enable MCP Server';
+
+  @override
+  String get mcpPort => 'Port';
+
+  @override
+  String get mcpConfig => 'MCP Configuration';
+
+  @override
+  String get mcpRedact => 'Redact sensitive data before sending to AI';
+
+  @override
+  String get mcpRedactDescribe => 'Automatically redact sensitive information before it is sent to AI tools.';
+
+  @override
+  String mcpHintRun(String client) {
+    return 'Run this command in Terminal to add ProxyPin MCP to $client.';
+  }
+
+  @override
+  String get mcpAboutTitle => 'About MCP Integration';
+
+  @override
+  String get mcpAboutText =>
+      'MCP (Model Context Protocol) lets AI assistants like Claude interact with ProxyPin. AI can read captured HTTP traffic, create debugging rules (Map Local, Map Remote, Breakpoints), and help analyze network issues.';
+
+  @override
+  String get mcpLearnMore => 'Learn more about MCP';
+
+  @override
+  String get mcpEndpoint => 'MCP Endpoint';
+
+  @override
+  String get mcpListenAddress => 'Listen address';
+
+  @override
+  String get mcpListenAddressDescribe =>
+      '127.0.0.1 allows only clients on this device; 0.0.0.0 allows clients on this device and the local network.';
+
+  @override
+  String get mcpPortInvalid => 'Please enter a valid port between 1024 and 65535';
+
+  @override
+  String get mcpAccessToken => 'Access Token';
+
+  @override
+  String get mcpAuthEnabled => 'Wajibkan token akses';
+
+  @override
+  String get mcpAuthEnabledDescribe =>
+      'When disabled, clients can connect without credentials. Disable only on a trusted device or network.';
+
+  @override
+  String get mcpLanGuide =>
+      'Keep this phone and your computer on the same Wi-Fi, then run one of the commands below in your computer\'s terminal, or paste the configuration into your AI client\'s MCP settings.';
+
+  @override
+  String get mcpLanTokenNote =>
+      'The token authorizes full access to the MCP tools. Tap the refresh button next to the token to revoke it and issue a new one.';
+
+  @override
+  String get mcpOtherClients => 'Other AI clients';
+
+  @override
+  String get mcpOtherClientsHint =>
+      'Universal Streamable HTTP config for Cursor, Cline, Gemini CLI, Cherry Studio, VS Code Copilot and other MCP clients. Paste the URL and Bearer token, or the full JSON, into the client\'s MCP settings.';
+
+  @override
+  String get mcpOneClick => 'One-click setup on your computer';
+
+  @override
+  String get mcpOneClickHint =>
+      'Copy the matching command and run it on the computer: Terminal for macOS/Linux, PowerShell for Windows. It auto-detects installed AI clients (Claude Code, Codex, Cursor, Gemini CLI) and configures them over Wi-Fi.';
+
+  @override
+  String get mcpRegenerateToken => 'Reset token';
+
+  @override
+  String get statusRunning => 'Running';
+
+  @override
+  String get statusStopped => 'Stopped';
+
+  @override
+  String get mcpHintTerminal => 'Copy and run in your terminal.';
+
+  @override
+  String get mcpHintJson => 'Paste into your client\'s MCP settings.';
+
+  @override
+  String get mcpHintCopilot => 'Paste into VS Code settings.json → mcp.servers.';
+
+  @override
+  String get mcpHintLingma => 'Tongyi Lingma IDE → Profile → Settings → MCP Service → Add manually (HTTP/URL type).';
+
+  @override
+  String get mcpHintCherry => 'Cherry Studio → Settings → MCP Servers → Add.';
+
+  @override
+  String get mcpHintDoubao => 'MarsCode IDE → Settings → MCP → Add (HTTP/URL type).';
+
+  @override
+  String get mcpSetup => 'Auto setup';
+
+  @override
+  String get mcpStartChat => 'Start chat';
+
+  @override
+  String get mcpSetupDone => 'Configured. Restart your AI client to apply.';
+
+  @override
+  String get mcpSetupFail => 'Setup failed: ';
+
+  @override
+  String mcpCliMissing(Object cli) {
+    return 'CLI $cli not found on PATH. Use \"Run in terminal\" instead.';
+  }
+
+  @override
+  String get mcpUnsupported => 'This client does not support auto setup, configure it manually.';
+
+  @override
+  String get mcpStartFailed => 'MCP service failed to start';
+
+  @override
+  String get replayTasks => 'Tugas Pengulangan';
+
+  @override
+  String get clearFinished => 'Hapus yang selesai';
+
+  @override
+  String get statusWaiting => 'Menunggu';
+
+  @override
+  String get statusCancelled => 'Dibatalkan';
+
+  @override
+  String get statusPaused => 'Dijeda';
+
+  @override
+  String get pause => 'Jeda';
+
+  @override
+  String get resume => 'Lanjutkan';
+
+  @override
+  String get overview => 'Ringkasan';
+
+  @override
+  String get network => 'Network';
+
+  @override
+  String get trafficControl => 'Traffic Control';
+
+  @override
+  String get rulesPageHint => 'Click a row to open its window';
+
+  @override
+  String get notEnabled => 'Not enabled';
+
+  @override
+  String statusEnabledRules(int count) {
+    return 'Enabled · $count rules';
+  }
+
+  @override
+  String statusEnabledScripts(int count) {
+    return 'Enabled · $count scripts';
+  }
+
+  @override
+  String rulesCount(int count) {
+    return '$count rules';
+  }
+
+  @override
+  String scriptsCount(int count) {
+    return '$count scripts';
+  }
+
+  @override
+  String get requestBlockDesc => 'Block matching requests, disconnect or return an error';
+
+  @override
+  String get requestRewriteDesc => 'Rewrite request/response line, headers and body by rule';
+
+  @override
+  String get requestMapDesc => 'Map requests to a local file or a remote URL';
+
+  @override
+  String get requestCryptoDesc => 'Encrypt or decrypt request and response bodies';
+
+  @override
+  String get scriptDesc => 'Handle requests and responses with JavaScript';
+
+  @override
+  String get breakpointDesc => 'Intercept requests/responses, modify, then resume';
+
+  @override
+  String get allFunctions => 'All functions';
+
+  @override
+  String get customizeToolbar => 'Customize toolbar';
+
+  @override
+  String get restoreDefaults => 'Restore defaults';
+
+  @override
+  String get pinnedDragSort => 'Pinned (drag to reorder)';
+
+  @override
+  String get pinToolsHint => 'All tools (tap + to pin to toolbar)';
+
+  @override
+  String get image => 'Image';
+
+  @override
+  String get filtered => 'Filtered';
+
+  @override
+  String get timeFormat => 'Format Waktu';
+
+  @override
+  String get timeFormatSubtitle => 'Tampilan waktu permintaan (12 jam / 24 jam)';
+
+  @override
+  String get timeFormat24 => '24j';
+
+  @override
+  String get timeFormat12 => '12j';
 }

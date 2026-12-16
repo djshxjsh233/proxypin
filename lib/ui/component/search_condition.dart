@@ -28,9 +28,10 @@ import 'model/search_model.dart';
 class SearchConditions extends StatefulWidget {
   final SearchModel searchModel;
   final Function(SearchModel searchModel)? onSearch;
+  final VoidCallback? onClose;
   final EdgeInsetsGeometry? padding;
 
-  const SearchConditions({super.key, required this.searchModel, this.onSearch, this.padding});
+  const SearchConditions({super.key, required this.searchModel, this.onSearch, this.onClose, this.padding});
 
   @override
   State<StatefulWidget> createState() {
@@ -64,6 +65,14 @@ class SearchConditionsState extends State<SearchConditions> {
   void initState() {
     super.initState();
     searchModel = widget.searchModel.clone();
+  }
+
+  void _close() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -157,10 +166,13 @@ class SearchConditionsState extends State<SearchConditions> {
           row(
             Text('${localizations.responseType}:'),
             DropdownMenu(
-              initialValue: Maps.getKey(responseContentMap, searchModel.responseContentType) ?? localizations.all,
+              initialValue: searchModel.responseContentTypes.length == 1
+                  ? Maps.getKey(responseContentMap, searchModel.responseContentTypes.first) ?? localizations.all
+                  : localizations.all,
               items: responseContentMap.keys,
               onSelected: (String value) {
-                searchModel.responseContentType = responseContentMap[value];
+                var contentType = responseContentMap[value];
+                searchModel.responseContentTypes = contentType == null ? {} : {contentType};
               },
             ),
           ),
@@ -213,20 +225,20 @@ class SearchConditionsState extends State<SearchConditions> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => _close(),
                 child: Text(localizations.cancel, style: const TextStyle(fontSize: 14)),
               ),
               TextButton(
                 onPressed: () {
                   widget.onSearch?.call(SearchModel());
-                  Navigator.pop(context);
+                  _close();
                 },
                 child: Text(localizations.clearSearch, style: const TextStyle(fontSize: 14)),
               ),
               TextButton(
                 onPressed: () {
                   widget.onSearch?.call(searchModel);
-                  Navigator.pop(context);
+                  _close();
                 },
                 child: Text(localizations.confirm, style: const TextStyle(fontSize: 14)),
               ),
@@ -349,7 +361,7 @@ class SearchConditionsState extends State<SearchConditions> {
         children: [Expanded(flex: 4, child: child), Expanded(flex: 6, child: child2)]);
   }
 
-  Widget textField({String? initialValue, final ValueChanged<String>? onChanged, TextStyle? style}) {
+  Widget textField({String? initialValue, ValueChanged<String>? onChanged, TextStyle? style}) {
     Color color = Theme.of(context).colorScheme.primary;
 
     return ConstrainedBox(

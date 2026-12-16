@@ -86,7 +86,11 @@ class _ScriptWidgetState extends State<ScriptWidget> {
   }
 
   bool onKeyEvent(KeyEvent event) {
-    if (HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.escape) && Navigator.canPop(context)) {
+    if (!mounted || event is! KeyDownEvent) {
+      return false;
+    }
+
+    if (event.logicalKey == LogicalKeyboardKey.escape && Navigator.canPop(context)) {
       Navigator.maybePop(context);
       return true;
     }
@@ -170,8 +174,8 @@ class _ScriptWidgetState extends State<ScriptWidget> {
 
   //导入js
   Future<void> import() async {
-    FilePickerResult? result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
-    final path = result?.files.single.path;
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
+    final path = file?.path;
 
     if (path == null) {
       return;
@@ -476,7 +480,7 @@ class _ScriptEditState extends State<ScriptEdit> {
                 widget.scriptItem?.urls = urls;
                 widget.scriptItem?.urlRegs = null;
                 widget.scriptItem?.remoteUrl = _useRemote ? remoteUrl : null;
-                (await ScriptManager.instance).updateScript(widget.scriptItem!, script.text);
+                await (await ScriptManager.instance).updateScript(widget.scriptItem!, script.text);
               }
               _refreshScript();
               if (context.mounted) {
@@ -924,10 +928,7 @@ class _ScriptListState extends State<ScriptList> {
     String? script;
     if (index != null) {
       var scriptManager = await ScriptManager.instance;
-      var scriptItem = widget.scripts[index];
-      if (scriptItem.remoteUrl == null || scriptItem.remoteUrl?.isEmpty == true) {
-        script = await scriptManager.getScript(scriptItem);
-      }
+      script = await scriptManager.getScript(widget.scripts[index]);
     }
     if (!mounted) {
       return;

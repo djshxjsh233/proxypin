@@ -16,7 +16,6 @@
 
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:date_format/date_format.dart';
 import 'package:proxypin/ui/component/multi_window_compat.dart';
@@ -36,12 +35,12 @@ import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/ui/component/widgets.dart';
 import 'package:proxypin/ui/content/panel.dart';
 import 'package:proxypin/ui/desktop/request/repeat.dart';
+import 'package:proxypin/utils/replay_task.dart';
 import 'package:proxypin/utils/curl.dart';
 import 'package:proxypin/utils/lang.dart';
 import 'package:proxypin/utils/platform.dart';
 import 'package:proxypin/utils/python.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
 
@@ -71,7 +70,12 @@ class _FavoritesState extends State<Favorites> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder(
+    // 与请求列表一致的白底面板（主题 scaffold 底色是灰）；强制撑满，避免加载中/空态缩到内容高度漏灰。
+    // 必须用 Material 而非 Container(color:)：否则 ListTile 的水波纹/选中底色没有 Material 祖先可画
+    return Material(
+        color: Theme.of(context).colorScheme.surface,
+        child: SizedBox.expand(
+        child: FutureBuilder(
         future: FavoriteStorage.favorites,
         builder: (BuildContext context, AsyncSnapshot<Queue<Favorite>> snapshot) {
           if (snapshot.hasData) {
@@ -104,7 +108,7 @@ class _FavoritesState extends State<Favorites> {
           } else {
             return const SizedBox();
           }
-        });
+        })));
   }
 }
 
@@ -224,7 +228,10 @@ class _FavoriteItemState extends State<_FavoriteItem> {
     showDialog(
         context: context,
         builder: (BuildContext context) {
-          return CustomRepeatDialog(onRepeat: () => onRepeat(request), prefs: prefs);
+          return CustomRepeatDialog(
+              onScheduled: (cfg) =>
+                  ReplayTaskManager.instance.start(request: request, action: () => onRepeat(request), config: cfg),
+              prefs: prefs);
         });
   }
 
@@ -279,19 +286,12 @@ class _FavoriteItemState extends State<_FavoriteItem> {
   ///请求编辑
   Future<void> requestEdit(HttpRequest request) async {
     var size = MediaQuery.of(context).size;
-    var ratio = 1.0;
-    if (Platform.isWindows) {
-      ratio = WindowManager.instance.getDevicePixelRatio();
-    }
 
-    final window = await DesktopMultiWindow.createWindow(jsonEncode(
-      {'name': 'RequestEditor', 'request': request},
-    ));
-    window.setTitle(localizations.requestEdit);
-    window
-      ..setSize(Size(960 * ratio, size.height * ratio))
-      ..center()
-      ..show();
+    await DesktopMultiWindow.createWindow(
+      jsonEncode({'name': 'RequestEditor', 'request': request}),
+      title: localizations.requestEdit,
+      size: Size(960, size.height),
+    );
   }
 
   //点击事件
@@ -371,9 +371,8 @@ class _FavoritesActions extends StatelessWidget {
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                   icon: const Icon(Icons.download_for_offline_outlined, size: 18),
                   onPressed: () async {
-                    final result =
-                        await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json', 'har']);
-                    final file = result?.files.isNotEmpty == true ? result!.files.first : null;
+                    final file = await FilePicker.pickFile(
+                        type: FileType.custom, allowedExtensions: ['json', 'har']);
                     if (file?.path == null) return;
 
                     try {

@@ -30,7 +30,7 @@ NQIDAQAB
 -----END PUBLIC KEY-----
   """;
   print(serverPublicKeyPem);
-  var readAsString = await File('assets/certs/server.key').readAsString();
+  var readAsString = await File('assets/certs/ca_key.pem').readAsString();
   // var rsaPrivateKeyFromPem = CryptoUtils.rsaPrivateKeyFromPem(serverPriKeyPem);
   // print(rsaPrivateKeyFromPem);
   var crt = generate(

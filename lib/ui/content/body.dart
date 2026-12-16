@@ -34,6 +34,7 @@ import 'package:proxypin/network/util/logger.dart';
 import 'package:proxypin/ui/component/json/json_viewer.dart';
 import 'package:proxypin/ui/component/json/theme.dart';
 import 'package:proxypin/ui/component/multi_window.dart';
+import 'package:proxypin/ui/component/svg_icon.dart';
 import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/ui/desktop/setting/request_rewrite.dart';
 import 'package:proxypin/ui/mobile/setting/request_rewrite.dart';
@@ -42,16 +43,21 @@ import 'package:proxypin/utils/css_formatter.dart';
 import 'package:proxypin/utils/html_formatter.dart';
 import 'package:proxypin/utils/js_formatter.dart';
 import 'package:proxypin/utils/lang.dart';
-import 'package:proxypin/utils/num.dart';
 import 'package:proxypin/utils/platform.dart';
 import 'package:proxypin/utils/xml_formatter.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../component/json/json_text.dart';
+import 'formatted_code_viewer.dart';
+import 'hex_viewer.dart';
+import '../component/search/active_viewer_scope.dart';
 import '../component/search/highlight_text.dart';
 import '../component/search/search_controller.dart';
 import '../component/search/virtualized_highlight_text.dart';
 import '../toolbox/encoder.dart';
+
+/// body 选区菜单：整个文本即全部内容，复制全部用“全选”即可，故不提供“复制值”
+Widget bodyContextMenu(BuildContext context, EditableTextState editableTextState) =>
+    contextMenu(context, editableTextState, copyValue: false);
 
 ///请求响应的body部分
 ///@Author wanghongen
@@ -78,13 +84,35 @@ class HttpBodyWidget extends StatefulWidget {
 
 class HttpBodyState extends State<HttpBodyWidget> {
   var bodyKey = GlobalKey<_BodyState>();
-  int tabIndex = 0;
+  ViewType? selectedViewType;
   final searchIconKey = GlobalKey();
   final SearchTextController searchController = SearchTextController();
 
   AppLocalizations get localizations => AppLocalizations.of(context)!;
   bool showDecoded = false;
   CryptoDecodedResult? decoded;
+  (List<int>?, String?)? _imageInput;
+  Future<List<int>?>? _imageBytes;
+
+  Future<List<int>?> _decodeImage(HttpMessage message) {
+    final input = (message.body, message.headers.contentEncoding);
+    if (input != _imageInput) {
+      _imageInput = input;
+      _imageBytes = _loadImage(message);
+    }
+    return _imageBytes!;
+  }
+
+  Future<List<int>?> _loadImage(HttpMessage message) async {
+    try {
+      return await message.decodeBodyBytes();
+    } catch (error, stackTrace) {
+      logger.d('Unable to decode captured image', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  ViewType _currentViewType(Tabs tabs) => tabs.list.contains(selectedViewType) ? selectedViewType! : tabs.list.first;
 
   //当前请求是否命中已启用的重写规则
   final RxBool rewriteEnabled = false.obs;
@@ -110,6 +138,10 @@ class HttpBodyState extends State<HttpBodyWidget> {
       _loadDecoded();
       _loadRewriteEnabled();
     }
+    if (widget.httpMessage?.contentType != ContentType.image) {
+      _imageInput = null;
+      _imageBytes = null;
+    }
   }
 
   ///计算当前请求是否命中已启用的重写规则
@@ -125,7 +157,8 @@ class HttpBodyState extends State<HttpBodyWidget> {
         : [RuleType.responseReplace, RuleType.responseUpdate];
 
     var requestRewrites = await RequestRewriteManager.instance;
-    rewriteEnabled.value = requestRewrites.getRewriteRule(request.domainPath, types) != null;
+    rewriteEnabled.value =
+        requestRewrites.getRewriteRule(request.domainPath, types, method: request.method) != null;
   }
 
   /// 按键事件
@@ -168,31 +201,19 @@ class HttpBodyState extends State<HttpBodyWidget> {
       return const SizedBox();
     }
 
-    var tabs = Tabs.of(widget.httpMessage?.contentType, isJsonText());
+    final contentType = widget.httpMessage?.contentType;
+    var tabs = Tabs.of(contentType, contentType != ContentType.image && isJsonText());
+    final viewType = _currentViewType(tabs);
 
-    if (tabIndex > 0 && tabIndex >= tabs.list.length) tabIndex = tabs.list.length - 1;
-    bodyKey.currentState?.changeState(widget.httpMessage, tabs.list[tabIndex]);
-
-    //TabBar
     List<Widget> list = [
-      widget.inNewWindow ? const SizedBox() : titleWidget(),
+      widget.inNewWindow ? const SizedBox() : titleWidget(tabs: tabs),
       const SizedBox(height: 3),
-      SizedBox(
-          height: 36,
-          child: TabBar(
-              labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              labelPadding: const EdgeInsets.only(left: 3, right: 5),
-              tabs: tabs.tabList(),
-              onTap: (index) {
-                tabIndex = index;
-                bodyKey.currentState?.changeState(widget.httpMessage, tabs.list[tabIndex]);
-              })),
       Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: _Body(
               key: bodyKey,
               message: widget.httpMessage,
-              viewType: tabs.list[tabIndex],
+              viewType: viewType,
               scrollController: widget.scrollController,
               searchController: searchController)) //body
     ];
@@ -226,18 +247,16 @@ class HttpBodyState extends State<HttpBodyWidget> {
             },
           ),
         },
-        child: DefaultTabController(
-            initialIndex: tabIndex,
-            length: tabs.list.length,
-            child: widget.inNewWindow
-                ? ListView(children: list)
-                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: list)));
+        child: widget.inNewWindow
+            ? ListView(children: list)
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: list));
 
     //在新窗口打开
     if (widget.inNewWindow) {
       return Scaffold(
           appBar: AppBar(title: titleWidget(inNewWindow: true), toolbarHeight: Platform.isWindows ? 36 : null),
-          body: tabController);
+          // 与详情面板一致的 14px 水平内边距（panel.dart message() 内嵌时由外层给）
+          body: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: tabController));
     }
     return tabController;
   }
@@ -254,21 +273,63 @@ class HttpBodyState extends State<HttpBodyWidget> {
             bodyString.startsWith('[') && bodyString.endsWith(']'));
   }
 
+  /// 设计稿 .fmt 分段小胶囊：选中 primary-soft 底 + primary 字，未选中灰色
+  List<Widget> _fmtChips(BuildContext context, Tabs? tabs) {
+    if (tabs == null || tabs.list.length <= 1) {
+      return [const SizedBox()];
+    }
+    var theme = Theme.of(context);
+    var text3 = theme.brightness == Brightness.light ? const Color(0xFF8F959E) : DarkPalette.text3;
+    final currentViewType = _currentViewType(tabs);
+    return [
+      for (final viewType in tabs.list)
+        Padding(
+            padding: const EdgeInsets.only(right: 4),
+            // 选中底色由 Material 绘制，InkWell 的 hover/水波纹才能显示在底色之上
+            child: Material(
+                color: viewType == currentViewType ? primarySoftBg(theme, lightAlpha: 0.12) : Colors.transparent,
+                borderRadius: BorderRadius.circular(5),
+                child: InkWell(
+                    borderRadius: BorderRadius.circular(5),
+                    // 设计稿小控件 hover：浅色 #F0F1F3，暗黑 --hover
+                    hoverColor: theme.brightness == Brightness.light ? const Color(0xFFF0F1F3) : DarkPalette.hover,
+                    onTap: () {
+                      setState(() => selectedViewType = viewType);
+                    },
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        child: Text(viewType.title,
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: viewType == currentViewType ? FontWeight.w500 : FontWeight.w400,
+                                color: viewType == currentViewType ? theme.colorScheme.primary : text3)))))),
+    ];
+  }
+
   /// 标题
-  Widget titleWidget({bool inNewWindow = false}) {
+  Widget titleWidget({bool inNewWindow = false, Tabs? tabs}) {
     var type = widget.httpMessage is HttpRequest ? "Request" : "Response";
 
     bool isImage = widget.httpMessage?.contentType == ContentType.image;
-    VisualDensity visualDensity = Platforms.isMobile() ? VisualDensity.compact : VisualDensity.standard;
+    const visualDensity = VisualDensity.compact;
 
     final isMobile = Platforms.isMobile();
 
+    // 操作图标与工具栏同色：onSurfaceVariant 淡灰（设计稿 .mini text-3）
+    final iconColor = Theme.of(context).colorScheme.onSurfaceVariant;
+
     // Build common actions as widgets so we can either display them inline (desktop)
     // or move them into an overflow menu (mobile) to avoid hiding important buttons.
-    final searchBtn = InkWell(
+    // IconButton：获得 hover 光晕/水波纹/焦点环（原 InkWell 热区只有 19px，反馈几乎不可见）
+    // 图标统一用设计稿同套 stroke SVG（与 mini 按钮一致），避免 Material 字形活区大小不一
+    final searchBtn = IconButton(
       key: searchIconKey,
-      child: const Icon(Icons.search, size: 20),
-      onTap: () {
+      visualDensity: visualDensity,
+      iconSize: 15,
+      splashRadius: 14,
+      icon: SvgIcon('search', size: 15, color: iconColor),
+      tooltip: localizations.search,
+      onPressed: () {
         if (searchController.isSearchOverlayVisible) {
           searchController.removeSearchOverlay();
         } else {
@@ -283,8 +344,8 @@ class HttpBodyState extends State<HttpBodyWidget> {
         ? downloadImageButton()
         : IconButton(
             visualDensity: visualDensity,
-            iconSize: 16,
-            icon: const Icon(Icons.copy),
+            iconSize: 15,
+            icon: SvgIcon('copy', size: 15, color: iconColor),
             tooltip: localizations.copy,
             onPressed: () async {
               var body = await bodyKey.currentState?.getBody();
@@ -297,17 +358,16 @@ class HttpBodyState extends State<HttpBodyWidget> {
 
     final rewriteBtn = IconButton(
       visualDensity: visualDensity,
-      iconSize: 16,
-      icon: Obx(() => Icon(Icons.edit_document,
-          color: rewriteEnabled.value ? Colors.deepOrangeAccent : null)),
+      iconSize: 15,
+      icon: Obx(() => SvgIcon('pencil', size: 15, color: rewriteEnabled.value ? Colors.deepOrangeAccent : iconColor)),
       tooltip: localizations.requestRewrite,
       onPressed: showRequestRewrite,
     );
 
     final encodeBtn = IconButton(
         visualDensity: visualDensity,
-        iconSize: 20,
-        icon: const Icon(Icons.text_format),
+        iconSize: 15,
+        icon: SvgIcon('encode', size: 15, color: iconColor),
         tooltip: localizations.encode,
         onPressed: () async {
           var body = await bodyKey.currentState?.getBody();
@@ -318,8 +378,8 @@ class HttpBodyState extends State<HttpBodyWidget> {
 
     final openNewBtn = IconButton(
         visualDensity: visualDensity,
-        iconSize: 16,
-        icon: const Icon(Icons.open_in_new),
+        iconSize: 15,
+        icon: SvgIcon('arrow_out', size: 15, color: iconColor),
         tooltip: localizations.newWindow,
         onPressed: () => openNew());
 
@@ -353,7 +413,7 @@ class HttpBodyState extends State<HttpBodyWidget> {
         overflowItems.add(PopupMenuItem(value: 'new_window', child: Text(localizations.newWindow)));
       }
 
-      return Row(
+      final row = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text('$type Body', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
@@ -379,46 +439,81 @@ class HttpBodyState extends State<HttpBodyWidget> {
             ),
         ],
       );
+      // 格式分段第二行（改版把分段并入标题行后加密分支丢了切换入口，且一行放不下）
+      if (tabs != null && tabs.list.length > 1) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          row,
+          Row(children: _fmtChips(context, tabs)),
+        ]);
+      }
+      return row;
     }
 
-    // Default (desktop + mobile without crypto): keep the previous full inline actions
-    // (horizontal scroll when needed).
-    final list = <Widget>[
-      Text('$type Body', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-      const SizedBox(width: 18),
+    // 设计稿 .d-sec + .fmt：11px 灰色分区标签（请求体/响应体）+ 格式分段胶囊 + 紧凑操作图标
+    final theme = Theme.of(context);
+    final text3 = theme.brightness == Brightness.light ? const Color(0xFF8F959E) : DarkPalette.text3;
+    // 标签不再带「· JSON」类型后缀：格式分段已按类型默认选中
+    var label = widget.httpMessage is HttpRequest ? localizations.requestBody : localizations.responseBody;
+
+    final labelWidget = Text(label, style: TextStyle(fontSize: 14, height: 1.5, letterSpacing: 0.3, color: text3));
+
+    final actions = <Widget>[
       searchBtn,
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       copyBtn,
     ];
-
     if (!widget.hideRequestRewrite) {
-      list.add(rewriteBtn);
+      actions.add(rewriteBtn);
     }
-    list.add(encodeBtn);
+    actions.add(encodeBtn);
     if (!inNewWindow) {
-      list.add(openNewBtn);
+      actions.add(openNewBtn);
     }
     if (cryptoToggle != null) {
-      list.add(cryptoToggle);
+      actions.add(cryptoToggle);
     }
 
-    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: list));
+    // 手机端两行布局（旧版行为）：第一行 标签+操作图标，第二行 格式分段——合并一行手机上放不下
+    if (isMobile) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [labelWidget, const SizedBox(width: 8), ...actions]),
+        if (tabs != null && tabs.list.length > 1) Row(children: _fmtChips(context, tabs)),
+      ]);
+    }
+
+    final list = <Widget>[
+      labelWidget,
+      const SizedBox(width: 12),
+      ..._fmtChips(context, tabs),
+      const SizedBox(width: 8),
+      ...actions,
+    ];
+
+    return SingleChildScrollView(
+        scrollDirection: Axis.horizontal, child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: list));
   }
 
   ///下载图片
   Widget downloadImageButton() {
     return IconButton(
-        iconSize: 19,
-        visualDensity: VisualDensity.comfortable,
-        icon: Icon(Icons.download),
+        iconSize: 15,
+        visualDensity: VisualDensity.compact,
+        icon: SvgIcon('download', size: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
         tooltip: localizations.saveImage,
         onPressed: () async {
-          var body = bodyKey.currentState?.message?.body;
-          if (body == null) {
+          final message = widget.httpMessage;
+          if (message == null) return;
+          final source = (message.body, message.headers.contentEncoding);
+          final body = await _decodeImage(message);
+          if (!mounted ||
+              !identical(widget.httpMessage, message) ||
+              source != (message.body, message.headers.contentEncoding) ||
+              body == null ||
+              body.isEmpty) {
             return;
           }
-          var bytes = Uint8List.fromList(body);
-          var extension = _imageExtension(bytes, bodyKey.currentState?.message?.headers.contentType);
+          var bytes = body is Uint8List ? body : Uint8List.fromList(body);
+          var extension = _imageExtension(bytes, message.headers.contentType);
           var fileName = "image_${DateTime.now().millisecondsSinceEpoch}.$extension";
           if (Platform.isIOS) {
             String? path = await ImagePickers.saveByteDataImageToGallery(bytes);
@@ -428,8 +523,12 @@ class HttpBodyState extends State<HttpBodyWidget> {
             return;
           }
 
-          String? path = await FilePicker.saveFile(fileName: fileName, bytes: bytes, type: FileType.image);
-          if (path != null && mounted) {
+          final saved = await FilePicker.saveFile(
+            fileName: fileName,
+            bytes: bytes,
+            mimeType: message.headers.contentType.split(';').first.trim(),
+          );
+          if (saved != null && mounted) {
             FlutterToastr.show(localizations.saveSuccess, context, duration: 2, rootNavigator: true);
           }
         });
@@ -527,18 +626,11 @@ class HttpBodyState extends State<HttpBodyWidget> {
   void openNew() async {
     if (Platforms.isDesktop()) {
       var size = MediaQuery.of(context).size;
-      var ratio = 1.0;
-      if (Platform.isWindows) {
-        ratio = WindowManager.instance.getDevicePixelRatio();
-      }
-      final window = await DesktopMultiWindow.createWindow(jsonEncode(
-        {'name': 'HttpBodyWidget', 'httpMessage': widget.httpMessage, 'inNewWindow': true},
-      ));
-      window
-        ..setTitle(widget.httpMessage is HttpRequest ? localizations.requestBody : localizations.responseBody)
-        ..setSize(Size(800 * ratio, size.height * ratio))
-        ..center()
-        ..show();
+      await DesktopMultiWindow.createWindow(
+        jsonEncode({'name': 'HttpBodyWidget', 'httpMessage': widget.httpMessage, 'inNewWindow': true}),
+        title: widget.httpMessage is HttpRequest ? localizations.requestBody : localizations.responseBody,
+        size: Size(800, size.height),
+      );
       return;
     }
 
@@ -592,31 +684,76 @@ String _formatTextBodyIsolate(Map<String, String> args) {
 class _BodyState extends State<_Body> {
   static const int _virtualizedThreshold = 100000;
 
-  late ViewType viewType;
-  HttpMessage? message;
+  // 由 HexViewer 在（重新）格式化时回传，工具栏复制/编码据此取当前消息完整 Hex 文本。
+  Future<String>? _hexFormattedText;
 
-  @override
-  void initState() {
-    super.initState();
-    viewType = widget.viewType;
-    message = widget.message;
-  }
-
-  void changeState(HttpMessage? message, ViewType viewType) {
-    setState(() {
-      this.message = message;
-      this.viewType = viewType;
-    });
-  }
+  // 懒保活：访问过的 tab 整树保留（选区、滚动、搜索状态不丢），未访问的 tab 不构建；
+  // 切换消息（或解码态变化）时整表清空，旧查看器随之 dispose，内存只保留当前消息的已看 tab。
+  final Map<ViewType, Widget> _keptAliveViewers = {};
+  int? _keptMessageHash;
+  bool? _keptDecodedMode;
 
   @override
   Widget build(BuildContext context) {
-    return _getBody(viewType);
+    final parent = context.findAncestorStateOfType<HttpBodyState>();
+    final decodedMode = parent?.showDecoded == true && parent?.decoded != null;
+    final messageHash = widget.message == null ? null : identityHashCode(widget.message);
+
+    // 解码态切换后 _DecodedHttpMessage 是新实例，旧缓存内容已失效，整体清空。
+    if (_keptMessageHash != messageHash || _keptDecodedMode != decodedMode) {
+      _keptAliveViewers.clear();
+      _keptMessageHash = messageHash;
+      _keptDecodedMode = decodedMode;
+      _hexFormattedText = null;
+    }
+
+    final viewer = _buildViewer(widget.viewType);
+    // WebSocket/SSE/空 body 等分支没有 tab 概念，保持原样直接渲染，不进保活容器。
+    if (!_isCacheable(widget.viewType)) {
+      return viewer;
+    }
+
+    // 只存裸查看器 widget：当前类型每帧用新实例覆盖（同位置 Element/State 复用，走 didUpdateWidget），
+    // 其它已访问过的 tab 保留上次的实例不动，从而保住选区、滚动和搜索状态。
+    _keptAliveViewers[widget.viewType] = viewer;
+
+    // 用 Stack + Offstage 而非 IndexedStack：Offstage 子树报零尺寸，隐藏的固定高查看器
+    // （如 HexViewer 的 SizedBox）不会把外层 SingleChildScrollView 撑出多余空白。
+    // TickerMode 停掉隐藏子树的帧回调（code_forge 光标闪烁等），省掉隐藏期的绘制开销。
+    // 每个 child 的包裹结构在帧间保持恒定，Element 才能稳定复用、不触发重新挂载。
+    return Stack(
+      children: [
+        for (final entry in _keptAliveViewers.entries)
+          Offstage(
+            offstage: entry.key != widget.viewType,
+            child: TickerMode(
+              enabled: entry.key == widget.viewType,
+              child: ActiveViewerScope(
+                active: entry.key == widget.viewType,
+                child: entry.value,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // 只有带 tab 的常规内容类型进保活；流式消息、空 body 走即时渲染分支。
+  // 判断需与 _buildViewer 开头的早返回分支保持一致。
+  bool _isCacheable(ViewType type) {
+    final parent = context.findAncestorStateOfType<HttpBodyState>();
+    final message = _effectiveMessage(parent);
+    if (message == null || message.body == null) return false;
+    if (message.isWebSocket || (message.contentType == ContentType.sse && message.messages.isNotEmpty)) {
+      return false;
+    }
+    return true;
   }
 
   HttpMessage? _effectiveMessage(HttpBodyState? parent) {
+    final message = widget.message;
     if (parent?.showDecoded == true && parent?.decoded != null && message != null) {
-      return _DecodedHttpMessage(message!, parent!.decoded!);
+      return _DecodedHttpMessage(message, parent!.decoded!);
     }
     return message;
   }
@@ -665,30 +802,29 @@ class _BodyState extends State<_Body> {
     final parent = context.findAncestorStateOfType<HttpBodyState>();
     final currentMessage = _effectiveMessage(parent);
 
-    if (currentMessage?.isWebSocket == true) {
-      return currentMessage?.messages.map((e) => e.payloadDataAsString).join("\n");
-    }
+    final streamText = currentMessage?.messagesText;
+    if (streamText != null) return streamText;
 
     if (currentMessage == null || currentMessage.body == null) {
       return null;
     }
 
-    if (viewType == ViewType.hex) {
-      return currentMessage.body!.map(intToHex).join(" ");
+    if (widget.viewType == ViewType.hex) {
+      return await _hexFormattedText ?? '';
     }
 
     final body = parent?.showDecoded == true && parent?.decoded?.text != null
         ? parent!.decoded!.text!
         : await currentMessage.decodeBodyString();
 
-    if (viewType == ViewType.text) {
+    if (widget.viewType == ViewType.text) {
       return body;
     }
 
-    return await _formatTextBody(viewType, body);
+    return await _formatTextBody(widget.viewType, body);
   }
 
-  Widget _getBody(ViewType type) {
+  Widget _buildViewer(ViewType type) {
     final parent = context.findAncestorStateOfType<HttpBodyState>();
     final message = _effectiveMessage(parent);
 
@@ -708,16 +844,18 @@ class _BodyState extends State<_Body> {
                 ],
               )))
           .toList();
-      return Column(
-        children: [
-          const SelectionContainer.disabled(
-              child: Row(children: [
-            Expanded(child: Text("Data")),
-            SizedBox(width: 130, child: Text("Time")),
-          ])),
-          Divider(height: 5, thickness: 1, color: Colors.grey[300]),
-          ...list ?? []
-        ],
+      return SelectionArea(
+        child: Column(
+          children: [
+            const SelectionContainer.disabled(
+                child: Row(children: [
+              Expanded(child: Text("Data")),
+              SizedBox(width: 130, child: Text("Time")),
+            ])),
+            Divider(height: 5, thickness: 1, color: Theme.of(context).dividerColor),
+            ...list ?? []
+          ],
+        ),
       );
     }
 
@@ -726,47 +864,85 @@ class _BodyState extends State<_Body> {
     }
 
     if (type == ViewType.image) {
-      return Center(child: Image.memory(Uint8List.fromList(message.body ?? []), fit: BoxFit.scaleDown));
+      Widget image(List<int>? bytes) {
+        const unavailable = Center(child: Icon(Icons.broken_image_outlined, size: 24));
+        if (bytes == null || bytes.isEmpty) return unavailable;
+        return Center(
+          child: Image.memory(
+            bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+            fit: BoxFit.scaleDown,
+            errorBuilder: (context, error, stackTrace) => unavailable,
+          ),
+        );
+      }
+
+      final encoding = message.headers.contentEncoding;
+      if (encoding == null || encoding.isEmpty || encoding == 'identity') return image(message.body);
+      final decoded = parent!._decodeImage(message);
+      return FutureBuilder(
+        key: ObjectKey(decoded),
+        future: decoded,
+        builder: (context, snapshot) => snapshot.connectionState == ConnectionState.done
+            ? image(snapshot.data)
+            : const Center(child: CircularProgressIndicator()),
+      );
     }
     if (type == ViewType.video) {
       return const Center(child: Text("video not support preview"));
     }
     if (type == ViewType.hex) {
-      return HexViewer(data: Uint8List.fromList(message.body!), searchController: widget.searchController);
+      return HexViewer(
+        data: message.body!,
+        searchController: widget.searchController,
+        // 详情面板外层 SingleChildScrollView 的 controller：Hex 滚到边后把剩余滚动量
+        // 级联给 header 所在的外层滚动视图；其它调用点为 null，自动不启用。
+        outerScrollController: widget.scrollController,
+        onFormattedText: (future) => _hexFormattedText = future,
+      );
     }
 
     if (type == ViewType.formUrl) {
-      return HighlightTextWidget(
-          text: _formatTextBodyIsolate({'type': type.name, 'body': message.getBodyString()}),
+      return FormattedCodeViewer.formUrl(
+          message: message,
           searchController: widget.searchController,
-          contextMenuBuilder: contextMenu);
+          outerScrollController: widget.scrollController);
     }
 
-    return futureWidget(message.decodeBodyString(), initialData: message.getBodyString(), (body) {
-      try {
-        if (type == ViewType.jsonText) {
-          var jsonObject = json.decode(body);
-          return JsonText(
-              json: jsonObject,
-              indent: Platforms.isDesktop() ? '    ' : '  ',
-              colorTheme: ColorTheme.of(context),
-              searchController: widget.searchController,
-              scrollController: widget.scrollController);
-        }
+    if (type == ViewType.text) {
+      return FormattedCodeViewer.text(
+          message: message,
+          searchController: widget.searchController,
+          outerScrollController: widget.scrollController);
+    }
 
-        if (type == ViewType.json) {
-          return JsonViewer(json.decode(body),
-              colorTheme: ColorTheme.of(context), searchController: widget.searchController);
-        }
+    return KeyedSubtree(
+        key: ValueKey('body-${identityHashCode(message)}-${type.name}'),
+        child: futureWidget(message.decodeBodyString(), initialData: message.getBodyString(), (body) {
+          try {
+            if (type == ViewType.jsonText) {
+              var jsonObject = json.decode(body);
+              return JsonText(
+                  json: jsonObject,
+                  indent: Platforms.isDesktop() ? '    ' : '  ',
+                  colorTheme: ColorTheme.of(context),
+                  searchController: widget.searchController,
+                  scrollController: widget.scrollController,
+                  contextMenuBuilder: bodyContextMenu);
+            }
 
-        return _buildTextBodyViewer(type, body, message: message);
-      } catch (e) {
-        logger.e(e, stackTrace: StackTrace.current);
-      }
+            if (type == ViewType.json) {
+              return JsonViewer(json.decode(body),
+                  colorTheme: ColorTheme.of(context), searchController: widget.searchController);
+            }
 
-      return HighlightTextWidget(
-          text: body, searchController: widget.searchController, contextMenuBuilder: contextMenu);
-    });
+            return _buildTextBodyViewer(type, body, message: message);
+          } catch (e) {
+            logger.e(e, stackTrace: StackTrace.current);
+          }
+
+          return HighlightTextWidget(
+              text: body, searchController: widget.searchController, contextMenuBuilder: bodyContextMenu);
+        }));
   }
 
   String? _languageForViewType(ViewType type, HttpMessage? message) {
@@ -798,26 +974,28 @@ class _BodyState extends State<_Body> {
     // Format asynchronously (may use compute)
     final futureFormatted = _formatTextBody(type, text);
 
-    return futureWidget(
-      initialData: text.substring(0, min(text.length, 10000)), // Show a preview while formatting
-      futureFormatted,
-      (formattedText) {
-        if (showVirtualized) {
-          return VirtualizedHighlightText(
-            text: formattedText,
-            language: language,
-            contextMenuBuilder: contextMenu,
-            searchController: widget.searchController,
-            scrollController: widget.scrollController,
-          );
-        }
+    return KeyedSubtree(
+      key: ValueKey('formatted-body-${identityHashCode(message)}-${type.name}'),
+      child: futureWidget(
+        initialData: text.substring(0, min(text.length, 10000)), // Show a preview while formatting
+        futureFormatted,
+        (formattedText) {
+          if (showVirtualized) {
+            return VirtualizedHighlightText(
+              text: formattedText,
+              language: language,
+              searchController: widget.searchController,
+              scrollController: widget.scrollController,
+            );
+          }
 
-        return HighlightTextWidget(
-            language: language,
-            text: formattedText,
-            searchController: widget.searchController,
-            contextMenuBuilder: contextMenu);
-      },
+          return HighlightTextWidget(
+              language: language,
+              text: formattedText,
+              searchController: widget.searchController,
+              contextMenuBuilder: bodyContextMenu);
+        },
+      ),
     );
   }
 }
@@ -894,59 +1072,6 @@ enum ViewType {
       }
     }
     return null;
-  }
-}
-
-class HexViewer extends StatelessWidget {
-  final Uint8List data;
-  final int bytesPerRow;
-  final SearchTextController searchController;
-
-  const HexViewer({super.key, required this.data, this.bytesPerRow = 16, required this.searchController});
-
-  @override
-  Widget build(BuildContext context) {
-    return HighlightTextWidget(
-        style: const TextStyle(fontFamily: 'Courier', fontSize: 14),
-        text: _formatHex(data, bytesPerRow),
-        searchController: searchController,
-        contextMenuBuilder: contextMenu);
-  }
-
-  String _formatHex(Uint8List data, int bytesPerRow) {
-    final StringBuffer buffer = StringBuffer();
-    for (int i = 0; i < data.length; i += bytesPerRow) {
-      // Address
-      // buffer.write(i.toRadixString(16).padLeft(8, '0'));
-      // buffer.write('  ');
-
-      // Hex values
-      for (int j = 0; j < bytesPerRow; j++) {
-        if (i + j < data.length) {
-          buffer.write(data[i + j].toRadixString(16).padLeft(2, '0'));
-        } else {
-          buffer.write('  ');
-        }
-        buffer.write(' ');
-      }
-
-      buffer.write('    ');
-
-      // ASCII representation
-      for (int j = 0; j < bytesPerRow; j++) {
-        if (i + j < data.length) {
-          final byte = data[i + j];
-          if (byte >= 32 && byte <= 126) {
-            buffer.write(String.fromCharCode(byte));
-          } else {
-            buffer.write('.');
-          }
-        }
-      }
-
-      buffer.writeln();
-    }
-    return buffer.toString();
   }
 }
 

@@ -58,19 +58,22 @@ class Har {
     };
 
     har['response'] = {
+      // 没有响应不是 HTTP/1.1 回退；保留空协议和可明确判断的缺失状态。
+      '_responseAvailable': request.response != null,
+      '_originalContentEncoding': request.response?.headers.get(HttpHeaders.CONTENT_ENCODING),
       "status": request.response?.status.code ?? 0, // 响应状态码
       "statusText": request.response?.status.reasonPhrase ?? '', // 响应状态码描述
-      "httpVersion": request.response?.protocolVersion ?? 'HTTP/1.1', // HTTP协议版本
+      "httpVersion": request.response?.protocolVersion ?? '', // HTTP协议版本，未知不猜测
       "cookies": [], // 响应携带的cookie
       "headers": _headers(request.response), // 响应头
       "content": {
-        "size": request.response?.body?.length ?? -1, // 响应体大小
+        "size": _bodySize(request.response), // 响应体大小
         "mimeType": _getContentType(request.response?.headers.contentType), // 响应体类型
         "text": _getResponseText(request.response),
       },
       "redirectURL": '', // 重定向地址
       "headersSize": -1, // 响应头大小
-      "bodySize": request.response?.body?.length ?? -1, // 响应体大小
+      "bodySize": _bodySize(request.response), // 响应体大小
     };
     return har;
   }
@@ -114,19 +117,21 @@ class Har {
         "url": request.requestUrl,
       },
       "response": {
+        '_responseAvailable': request.response != null,
+        '_originalContentEncoding': request.response?.headers.get(HttpHeaders.CONTENT_ENCODING),
         "status": request.response?.status.code ?? 0,
         "statusText": request.response?.status.reasonPhrase ?? '',
-        "httpVersion": request.response?.protocolVersion ?? 'HTTP/1.1',
+        "httpVersion": request.response?.protocolVersion ?? '',
         "cookies": [],
         "headers": _headers(request.response),
         "content": {
-          "size": request.response?.body?.length ?? -1,
+          "size": _bodySize(request.response),
           "mimeType": _getContentType(request.response?.headers.contentType),
           "text": _getResponseText(request.response),
         },
         "redirectURL": '',
         "headersSize": -1,
-        "bodySize": request.response?.body?.length ?? -1,
+        "bodySize": _bodySize(request.response),
       },
       "cache": {},
       'timings': {
@@ -275,7 +280,16 @@ class Har {
     };
   }
 
+  static int _bodySize(HttpResponse? response) {
+    final stream = response?.messagesText;
+    if (stream != null) return utf8.encode(stream).length;
+    return response?.body?.length ?? -1;
+  }
+
   static String _getResponseText(HttpResponse? response) {
+    final stream = response?.messagesText;
+    if (stream != null) return stream;
+
     final responseBody = response?.body;
     if (responseBody == null) {
       return '';

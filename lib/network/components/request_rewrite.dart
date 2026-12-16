@@ -59,8 +59,10 @@ class RequestRewriteInterceptor extends Interceptor {
   /// 原始配置不修改。
   static RewriteItem _renderItem(RewriteItem item) {
     if (EnvironmentManager.instanceOrNull?.enabled != true) return item;
-    // 快速判断:所有相关字符串字段都不含 `{{` 时直接返回原对象,避免拷贝开销
-    bool hasToken(dynamic v) => v is String && v.contains('{{');
+    // 快速判断:所有相关字符串字段都不含 `{{` 时直接返回原对象,避免拷贝开销。
+    // 多值 header(List,如 Set-Cookie)需逐个值检查。
+    bool hasToken(dynamic v) =>
+        v is String ? v.contains('{{') : (v is List ? v.any((e) => e is String && e.contains('{{')) : false);
     final values = item.values;
     if (!hasToken(values['value']) &&
         !hasToken(values['redirectUrl']) &&
@@ -78,7 +80,12 @@ class RequestRewriteInterceptor extends Interceptor {
     copy.queryParam = _renderEnv(copy.queryParam);
     final headers = copy.headers;
     if (headers != null) {
-      copy.headers = headers.map((k, v) => MapEntry(k, _renderEnv(v) ?? v));
+      copy.headers = headers.map((k, v) {
+        if (v is List) {
+          return MapEntry(k, v.map((e) => _renderEnv(e.toString()) ?? e.toString()).toList());
+        }
+        return MapEntry(k, _renderEnv(v) ?? v);
+      });
     }
     return copy;
   }
@@ -96,7 +103,7 @@ class RequestRewriteInterceptor extends Interceptor {
     //重写响应
     try {
       var url = request.requestUrl;
-      await responseRewrite(url, response);
+      await responseRewrite(url, response, method: request.method);
     } catch (e, t) {
       response.body = "$e".codeUnits;
       logger.e('[${request.requestId}] 响应重写异常 ', error: e, stackTrace: t);
@@ -105,15 +112,17 @@ class RequestRewriteInterceptor extends Interceptor {
   }
 
   ///获取重定向
-  Future<String?> getRedirectRule(String? url) async {
+  Future<String?> getRedirectRule(String? url, {HttpMethod? method}) async {
     var manager = await requestRewriteManager;
-    var rewriteRule = manager.getRewriteRule(url, [RuleType.redirect]);
+    var rewriteRule = manager.getRewriteRule(url, [RuleType.redirect], method: method);
     if (rewriteRule == null) {
       return null;
     }
 
     var rewriteItems = await manager.getRewriteItems(rewriteRule);
     var redirectUrl = rewriteItems?.firstWhereOrNull((element) => element.enabled)?.redirectUrl;
+    logger.d('getRedirectRule: $url => $redirectUrl');
+
     // 先做通配符替换(基于模板中的字面 `*`),再做环境变量渲染;
     // 顺序反过来会把变量值中的 `*` 也当成通配符替换,破坏 URL。
     if (rewriteRule.url.contains("*") && redirectUrl?.contains("*") == true) {
@@ -127,7 +136,8 @@ class RequestRewriteInterceptor extends Interceptor {
   /// 重写请求
   Future<void> requestRewrite(String url, HttpRequest request) async {
     var manager = await RequestRewriteManager.instance;
-    var rewriteRule = manager.getRewriteRule(url, [RuleType.requestReplace, RuleType.requestUpdate]);
+    var rewriteRule =
+        manager.getRewriteRule(url, [RuleType.requestReplace, RuleType.requestUpdate], method: request.method);
 
     if (rewriteRule?.type == RuleType.requestReplace) {
       var rewriteItems = await manager.getRewriteItems(rewriteRule!);
@@ -155,10 +165,10 @@ class RequestRewriteInterceptor extends Interceptor {
   }
 
   /// 重写响应
-  Future<bool> responseRewrite(String? url, HttpResponse response) async {
+  Future<bool> responseRewrite(String? url, HttpResponse response, {HttpMethod? method}) async {
     var manager = await RequestRewriteManager.instance;
 
-    var rewriteRule = manager.getRewriteRule(url, [RuleType.responseReplace, RuleType.responseUpdate]);
+    var rewriteRule = manager.getRewriteRule(url, [RuleType.responseReplace, RuleType.responseUpdate], method: method);
     if (rewriteRule == null) {
       return false;
     }
@@ -327,7 +337,16 @@ class RequestRewriteInterceptor extends Interceptor {
   Future<void> _replaceHttpMessage(HttpMessage message, RewriteItem item) async {
     if ((item.type == RewriteType.replaceRequestHeader || item.type == RewriteType.replaceResponseHeader) &&
         item.headers != null) {
-      item.headers?.forEach((key, value) => message.headers.set(key, value));
+      item.headers?.forEach((key, value) {
+        message.headers.remove(key);
+        if (value is List) {
+          for (var v in value) {
+            message.headers.add(key, v.toString());
+          }
+        } else {
+          message.headers.set(key, value.toString());
+        }
+      });
       return;
     }
 

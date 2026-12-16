@@ -184,11 +184,11 @@ class _TextEditorPageState extends State<TextEditorPage> {
   Future<void> _openFile() async {
     String? path;
     try {
-      final result = await FilePicker.pickFiles(type: FileType.any);
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      path = picked?.path;
     } catch (_) {
-      final result = await FilePicker.pickFiles();
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile();
+      path = picked?.path;
     }
 
     if (path == null) return;
@@ -252,8 +252,8 @@ class _TextEditorPageState extends State<TextEditorPage> {
       return;
     }
 
-    String? path = await FilePicker.saveFile(fileName: 'text.txt', bytes: utf8.encode(text));
-    if (path == null) return;
+    final saved = await FilePicker.saveFile(fileName: 'text.txt', bytes: utf8.encode(text));
+    if (saved == null) return;
     if (mounted) _toast(localizations.saveSuccess);
   }
 
@@ -352,7 +352,7 @@ class _TextEditorPageState extends State<TextEditorPage> {
     return Padding(
       padding: const EdgeInsets.all(8),
       child: Container(
-        decoration: BoxDecoration(border: Border.all(color: Colors.black12)),
+        decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor)),
         child: CodeForge(
           // CodeForge 的 language / lineWrap 是 late final，切换得新 key 重建；
           // controller / findController 在 State 持有，重建不丢文本、搜索状态、撤销栈。

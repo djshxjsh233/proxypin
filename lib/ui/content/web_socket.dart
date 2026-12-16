@@ -16,6 +16,13 @@ import '../component/json/json_text.dart';
 import '../component/json/json_viewer.dart';
 import '../component/json/theme.dart';
 
+/// WS 帧导出文件名：binary(protobuf) 用 .bin，其余用 .txt；带方向(C/S)与时间戳避免同名覆盖。
+String webSocketExportFileName(WebSocketFrame frame) {
+  final ext = frame.isBinary ? 'bin' : 'txt';
+  final direction = frame.isFromClient ? 'C' : 'S';
+  return 'websocket_${direction}_${frame.time.millisecondsSinceEpoch}.$ext';
+}
+
 ///以聊天对话框样式展示websocket消息
 class Websocket extends StatelessWidget {
   final ValueWrap<HttpRequest> request;
@@ -52,7 +59,7 @@ class Websocket extends StatelessWidget {
         var previewButton = IconButton(
           tooltip: "Preview",
           onPressed: () {
-            showDialog(context: context, builder: (context) => _PreviewDialog(bytes: message.payloadData));
+            showDialog(context: context, builder: (context) => PacketPreviewDialog(bytes: message.payloadData));
           },
           icon: Icon(Icons.expand_more, color: ColorScheme.of(context).primary),
         );
@@ -91,9 +98,10 @@ class Websocket extends StatelessWidget {
                                           customItem: ContextMenuButtonItem(
                                             label: localizations.download,
                                             onPressed: () async {
-                                              String? path = (await FilePicker.saveFile(
-                                                  fileName: "websocket.txt", bytes: message.payloadData));
-                                              if (path != null && context.mounted) {
+                                              final saved = await FilePicker.saveFile(
+                                                  fileName: webSocketExportFileName(message),
+                                                  bytes: message.payloadData);
+                                              if (saved != null && context.mounted) {
                                                 CustomToast.success(localizations.saveSuccess).show(context);
                                               }
                                             },
@@ -114,16 +122,16 @@ class Websocket extends StatelessWidget {
   }
 }
 
-class _PreviewDialog extends StatefulWidget {
+class PacketPreviewDialog extends StatefulWidget {
   final List<int> bytes;
 
-  const _PreviewDialog({required this.bytes});
+  const PacketPreviewDialog({super.key, required this.bytes});
 
   @override
-  State<_PreviewDialog> createState() => _PreviewDialogState();
+  State<PacketPreviewDialog> createState() => _PacketPreviewDialogState();
 }
 
-class _PreviewDialogState extends State<_PreviewDialog> {
+class _PacketPreviewDialogState extends State<PacketPreviewDialog> {
   int tabIndex = 0; // 0: HEX, 1: TEXT
 
   @override

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:proxypin/network/util/logger.dart';
+import 'package:proxypin/ui/component/search/active_viewer_scope.dart';
 import 'package:proxypin/ui/component/search/highlight_text_document.dart';
 import 'package:proxypin/ui/component/search/search_controller.dart';
 import 'package:proxypin/ui/component/utils.dart';
@@ -12,7 +13,6 @@ class VirtualizedHighlightText extends StatefulWidget {
   final String text;
   final String? language;
   final TextStyle? style;
-  final EditableTextContextMenuBuilder? contextMenuBuilder;
   final SearchTextController searchController;
   final ScrollController? scrollController;
   final double? height;
@@ -23,7 +23,6 @@ class VirtualizedHighlightText extends StatefulWidget {
     required this.text,
     this.language,
     this.style,
-    this.contextMenuBuilder,
     required this.searchController,
     this.scrollController,
     this.height,
@@ -42,7 +41,11 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
   int _lastKnownMatchCount = -1;
   String _lastSearchSignature = '';
   bool _searchUpdateScheduled = false;
+  bool _searchUpdatePending = false;
   int _scrollRequestId = 0;
+  String _selectedText = '';
+  // 懒保活下只有活动查看器能回写共享搜索控制器；build 中随 ActiveViewerScope 更新。
+  bool _isActive = true;
 
   // 缓存机制，避免重复计算
   HighlightTextDocument? _cachedDocument;
@@ -70,6 +73,7 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
   @override
   Widget build(BuildContext context) {
     final viewHeight = widget.height ?? max(240, MediaQuery.sizeOf(context).height - 210);
+    _isActive = ActiveViewerScope.isActive(context);
 
     return AnimatedBuilder(
       animation: widget.searchController,
@@ -120,7 +124,7 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
           final chunk = chunks[index];
           final chunkSpans = _chunkSpanCache.putIfAbsent(
             index,
-                () => _buildSpansForChunk(
+            () => _buildSpansForChunk(
               context,
               _cachedDocument!,
               chunk,
@@ -144,6 +148,8 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
       width: double.infinity,
       height: viewHeight,
       child: SelectionArea(
+        onSelectionChanged: (content) => _selectedText = content?.plainText ?? '',
+        contextMenuBuilder: (context, state) => selectableRegionContextMenu(context, state, _selectedText),
         child: ScrollablePositionedList.builder(
           key: const ValueKey('virtualized-highlight-text'),
           physics: Platforms.isDesktop() ? null : const BouncingScrollPhysics(),
@@ -165,13 +171,20 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
 
   void _updateSearchState(HighlightTextDocument document) {
     if (_searchUpdateScheduled) {
+      // 已有帧后回调排队时不能丢弃本次导航通知，标记待重跑
+      _searchUpdatePending = true;
       return;
     }
     _searchUpdateScheduled = true;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _searchUpdateScheduled = false;
-      if (!mounted) return;
+      if (_searchUpdatePending) {
+        _searchUpdatePending = false;
+        final doc = _cachedDocument;
+        if (doc != null) _updateSearchState(doc);
+      }
+      if (!mounted || !_isActive) return;
       // 使用缓存的文档，确保使用最新的数据
       final cachedDoc = _cachedDocument;
       if (cachedDoc == null) return;
@@ -198,11 +211,18 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
 
   void _scheduleScrollToCurrentMatch(HighlightTextDocument document) {
     final requestId = ++_scrollRequestId;
+    // 等两帧：搜索激活时 chunkLines 会从大块切到逐行，列表 itemCount 变化后
+    // 需要一帧完成新布局，jumpTo 才不会被旧布局吞掉。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || requestId != _scrollRequestId) {
-        return;
-      }
-      _scrollToCurrentMatch(document, requestId);
+      // addPostFrameCallback 本身不请求帧，必须显式 scheduleFrame，
+      // 否则静止界面下第二帧永远不来、滚动不执行。
+      WidgetsBinding.instance.scheduleFrame();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || requestId != _scrollRequestId) {
+          return;
+        }
+        _scrollToCurrentMatch(document, requestId);
+      });
     });
   }
 
@@ -252,12 +272,9 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
     }
 
     try {
-      await itemScrollController.scrollTo(
-        index: chunkIndex,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        alignment: alignment,
-      );
+      // 先 jumpTo 保证目标行进入构建范围，再动画微调；仅 scrollTo 在目标远离
+      // 当前视口且 item 高度未测时可能停在中途，匹配行不出现在树中。
+      itemScrollController.jumpTo(index: chunkIndex, alignment: alignment);
 
       // 只在滚动成功后更新 lastScrolled，避免失败后丢失同一索引的重试机会。
       _lastScrolledMatchIndex = matchIndex;
@@ -271,7 +288,6 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
       return _scrollToCurrentMatch(document, requestId, attempt + 1);
     }
   }
-
 
   ScrollController _trackingScroll() {
     if (trackingScrollController != null) {
@@ -300,11 +316,8 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
 
   /// 为指定块构建 InlineSpan 列表
   List<InlineSpan> _buildSpansForChunk(
-      BuildContext context,
-      HighlightTextDocument document,
-      HighlightDocumentChunk chunk,
-      {required int currentMatchIndex}
-      ) {
+      BuildContext context, HighlightTextDocument document, HighlightDocumentChunk chunk,
+      {required int currentMatchIndex}) {
     final spans = <InlineSpan>[];
 
     for (var i = chunk.startLineIndex; i < chunk.endLineIndex; i++) {

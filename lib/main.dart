@@ -18,14 +18,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:code_forge/code_forge.dart';
 import 'package:flutter/material.dart';
-import 'package:proxypin/mcp/mcp_manager.dart';
 import 'package:proxypin/network/bin/configuration.dart';
 import 'package:proxypin/network/components/manager/environment_manager.dart';
 import 'package:proxypin/ui/component/chinese_font.dart';
-import 'package:proxypin/ui/component/multi_window_compat.dart';
 import 'package:proxypin/ui/component/multi_window.dart';
+import 'package:proxypin/ui/component/multi_window_compat.dart';
+import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/ui/configuration.dart';
 import 'package:proxypin/ui/desktop/desktop.dart';
 import 'package:proxypin/ui/mobile/mobile.dart';
@@ -40,14 +39,6 @@ import 'l10n/app_localizations.dart';
 ///@author wanghongen
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await RustLib.init();
-  } catch (e) {
-    // code_forge Rust FFI initialization may fail on iOS 14.x due to
-    // deployment-target / cargokit-build incompatibilities. Degrade
-    // gracefully instead of crashing the whole app at startup.
-    print('RustLib.init failed: $e');
-  }
 
   final windowController = Platforms.isDesktop() ? await DesktopMultiWindow.ensureInitialized() : null;
 
@@ -67,6 +58,7 @@ void main(List<String> args) async {
     if (appConfiguration.themeMode != ThemeMode.system) {
       windowManager.setBrightness(appConfiguration.themeMode == ThemeMode.dark ? Brightness.dark : Brightness.light);
     }
+    DesktopMultiWindow.prepareWindow();
     runApp(FluentApp(multiWindow(windowId, argument), appConfiguration));
     return;
   }
@@ -77,8 +69,6 @@ void main(List<String> args) async {
   //移动端
   if (Platforms.isMobile()) {
     var appConfiguration = await instance;
-    // MCP 服务自启动
-    unawaited(_autoStartMcp());
     runApp(FluentApp(MobileHomePage((await configuration), appConfiguration), appConfiguration));
     return;
   }
@@ -89,16 +79,6 @@ void main(List<String> args) async {
   }
 
   runApp(FluentApp(DesktopHomePage(await configuration, appConfiguration), appConfiguration));
-}
-
-/// 启动 MCP 服务（若配置了自启动）
-Future<void> _autoStartMcp() async {
-  try {
-    final manager = await McpManager.instance;
-    await manager.autoStartIfEnabled();
-  } catch (_) {
-    // MCP 自启动失败不应阻塞 App 启动
-  }
 }
 
 class FluentApp extends StatelessWidget {
@@ -130,6 +110,7 @@ class FluentApp extends StatelessWidget {
   ThemeData theme(Brightness brightness) {
     bool useMaterial3 = appConfiguration.useMaterial3;
     bool isDark = brightness == Brightness.dark;
+    bool useAmoled = isDark && appConfiguration.useAmoled;
 
     Color? themeColor = isDark ? appConfiguration.themeColor : appConfiguration.themeColor;
     Color? cardColor = isDark ? Color(0XFF3C3C3C) : Colors.white;
@@ -151,8 +132,45 @@ class FluentApp extends StatelessWidget {
       surfaceContainerHigh: surfaceContainer,
     );
 
+    // 浅色结构色严格按设计稿 token：--bg #F5F6F8 / --panel #FFF / --border #E4E6EB / --text-1/2/3
+    if (!isDark) {
+      colorScheme = colorScheme.copyWith(
+        surface: Colors.white,
+        onSurface: const Color(0xFF1F2329),
+        // onSurfaceVariant: const Color(0xFF646A73),
+        outlineVariant: const Color(0xFFE4E6EB),
+        surfaceContainerLow: const Color(0xFFF5F6F8),
+      );
+    } else {
+      // 暗黑结构色按设计稿 homepage-dark.html：--bg #1B1D22 / --panel #24262C / --border #36393F / --text-1/2/3
+      colorScheme = colorScheme.copyWith(
+        // 默认蓝（设计稿 #4A6CF7）在深底上偏暗，切换为暗黑设计稿 --primary #5D7CFA；用户自选主题色不干预
+        primary: appConfiguration.themeColor == const Color(0xFF4A6CF7) ? DarkPalette.primary : null,
+        surface: useAmoled ? Colors.black : DarkPalette.panel,
+        onSurface: DarkPalette.text1,
+        onSurfaceVariant: DarkPalette.text2,
+        outlineVariant: DarkPalette.border,
+        surfaceDim: useAmoled ? Colors.black : null,
+        surfaceBright: useAmoled ? Colors.black : null,
+        surfaceContainerLowest: useAmoled ? Colors.black : null,
+        surfaceContainerLow: useAmoled ? Colors.black : DarkPalette.bg,
+        surfaceContainer: useAmoled ? Colors.black : DarkPalette.panel,
+        surfaceContainerHigh: useAmoled ? Colors.black : DarkPalette.panel,
+        surfaceContainerHighest: useAmoled ? Colors.black : DarkPalette.panel,
+      );
+    }
+
     var themeData =
         ThemeData(brightness: brightness, useMaterial3: appConfiguration.useMaterial3, colorScheme: colorScheme);
+    if (!isDark) {
+      themeData = themeData.copyWith(
+          // 手机端用户拍板全纯白；桌面端保留设计稿 #F5F6F8 窗口灰底
+          scaffoldBackgroundColor: Platforms.isMobile() ? Colors.white : const Color(0xFFF5F6F8),
+          dividerColor: const Color(0xFFE4E6EB));
+    } else {
+      themeData = themeData.copyWith(
+          scaffoldBackgroundColor: useAmoled ? Colors.black : DarkPalette.bg, dividerColor: DarkPalette.border);
+    }
 
     if (!appConfiguration.useMaterial3) {
       themeData = themeData.copyWith(
@@ -174,8 +192,27 @@ class FluentApp extends StatelessWidget {
       themeData = themeData.useSystemChineseFont();
     }
 
+    if (useAmoled) {
+      themeData = themeData.copyWith(
+        canvasColor: Colors.black,
+        cardColor: Colors.black,
+        appBarTheme: themeData.appBarTheme.copyWith(backgroundColor: Colors.black, surfaceTintColor: Colors.black),
+        cardTheme: themeData.cardTheme.copyWith(color: Colors.black, surfaceTintColor: Colors.black),
+        bottomAppBarTheme: themeData.bottomAppBarTheme.copyWith(color: Colors.black, surfaceTintColor: Colors.black),
+        bottomSheetTheme:
+            themeData.bottomSheetTheme.copyWith(backgroundColor: Colors.black, surfaceTintColor: Colors.black),
+        drawerTheme: themeData.drawerTheme.copyWith(backgroundColor: Colors.black, surfaceTintColor: Colors.black),
+        popupMenuTheme: themeData.popupMenuTheme.copyWith(color: Colors.black, surfaceTintColor: Colors.black),
+        navigationBarTheme:
+            themeData.navigationBarTheme.copyWith(backgroundColor: Colors.black, surfaceTintColor: Colors.black),
+        navigationRailTheme: themeData.navigationRailTheme.copyWith(backgroundColor: Colors.black),
+      );
+    }
+
     return themeData.copyWith(
-        dialogTheme:
-            themeData.dialogTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))));
+        dialogTheme: themeData.dialogTheme.copyWith(
+            backgroundColor: useAmoled ? Colors.black : null,
+            surfaceTintColor: useAmoled ? Colors.black : null,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))));
   }
 }

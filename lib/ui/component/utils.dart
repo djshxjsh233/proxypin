@@ -17,6 +17,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:code_forge/code_forge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:proxypin/l10n/app_localizations.dart';
@@ -27,6 +28,8 @@ import 'package:proxypin/network/util/logger.dart';
 
 import '../../utils/lang.dart';
 import '../../utils/platform.dart';
+import '../toolbox/encoder.dart';
+import 'multi_window.dart';
 
 const contentMap = {
   ContentType.json: Icons.data_object,
@@ -40,6 +43,47 @@ const contentMap = {
   ContentType.font: Icons.font_download,
   ContentType.sse: Icons.stream,
 };
+
+/// 暗黑设计稿 docs/design/homepage-dark.html 令牌（浅色令牌在 main.dart 注入主题）
+abstract final class DarkPalette {
+  static const primary = Color(0xFF5D7CFA); // --primary（深底提亮版主色）
+  static const bg = Color(0xFF1B1D22); // --bg 窗口/外框底
+  static const panel = Color(0xFF24262C); // --panel 面板底
+  static const border = Color(0xFF36393F); // --border 结构/卡片描边
+  static const divider = Color(0xFF2D3036); // --divider 卡片内行分隔
+  static const hover = Color(0xFF31343B); // --hover 小控件 hover
+  static const hoverWeak = Color(0xFF2A2D33); // --hover-weak 行 hover
+  static const subtle = Color(0xFF202228); // --subtle 域名组头底
+  static const countBg = Color(0xFF3A3D44); // --cnt-bg 计数胶囊底
+  static const text1 = Color(0xFFE6E8EC); // --text-1
+  static const text2 = Color(0xFFA7ACB4); // --text-2
+  static const text3 = Color(0xFF6F747D); // --text-3
+  static const ok = Color(0xFF3FB96A); // --ok / --get
+  static const warn = Color(0xFFE8A33D); // --warn / --post
+  static const put = Color(0xFF4C9BE8); // --put
+  static const err = Color(0xFFE35B48); // --err / --delete
+  static const ws = Color(0xFF9B72E0); // --ws
+}
+
+/// 结构描边色（工具栏底边 / 导航栏右边 / 状态栏顶边 / 分栏分隔条 / 工具栏小分隔线）。
+/// 深浅色的 dividerColor 都已在 main.dart 注入设计稿 --border 值，直接取用
+Color chromeBorderColor(ThemeData theme) => theme.dividerColor;
+
+/// 主色软底（设计稿 --primary-soft）：浅色主题主色低透明度，暗黑 16%
+Color primarySoftBg(ThemeData theme, {double lightAlpha = 0.08}) =>
+    theme.colorScheme.primary.withValues(alpha: theme.brightness == Brightness.light ? lightAlpha : 0.16);
+
+/// 启用/成功绿（设计稿 --ok）：浅色 #1F8B4C，暗黑 #3FB96A
+Color okColor(ThemeData theme) =>
+    theme.brightness == Brightness.light ? const Color(0xFF1F8B4C) : DarkPalette.ok;
+
+/// 弱网徽章（设计稿 .badge）：浅色黄底深字，暗黑 16% 黄底 + --warn 字
+Color warnBadgeBg(ThemeData theme) => theme.brightness == Brightness.light
+    ? const Color(0xFFFFF3E8)
+    : DarkPalette.warn.withValues(alpha: 0.16);
+
+Color warnBadgeText(ThemeData theme) =>
+    theme.brightness == Brightness.light ? const Color(0xFFB76E00) : DarkPalette.warn;
 
 /// GraphQL 操作类型对应的高亮颜色
 /// mutation/subscription 会修改或订阅数据，用更醒目的橙红；query 用柔和的紫红
@@ -83,8 +127,11 @@ Widget getIcon(HttpResponse? response, {Color? color}) {
 
   var contentType = response.contentType;
   if (contentType.isImage && response.body != null) {
+    // 已是 Uint8List 就直接复用：避免每次 build 拷贝整份图片字节，
+    // 且 MemoryImage 以字节对象身份做缓存键，同一实例才能命中 ImageCache 免于重复解码
+    var body = response.body!;
     return Image.memory(
-      Uint8List.fromList(response.body!),
+      body is Uint8List ? body : Uint8List.fromList(body),
       width: Platforms.isDesktop() ? 19 : 26,
       errorBuilder: (context, error, stackTrace) => Icon(Icons.image, size: 16, color: color ?? Colors.green),
     );
@@ -165,7 +212,8 @@ RelativeRect menuPosition(BuildContext context) {
   return position;
 }
 
-Widget contextMenu(BuildContext context, EditableTextState editableTextState, {ContextMenuButtonItem? customItem}) {
+Widget contextMenu(BuildContext context, EditableTextState editableTextState,
+    {ContextMenuButtonItem? customItem, bool copyValue = true}) {
   List<ContextMenuButtonItem> list = [
     ContextMenuButtonItem(
       onPressed: () {
@@ -178,17 +226,19 @@ Widget contextMenu(BuildContext context, EditableTextState editableTextState, {C
       },
       type: ContextMenuButtonType.copy,
     ),
-    ContextMenuButtonItem(
-      label: Localizations.localeOf(context) == const Locale.fromSubtags(languageCode: 'zh') ? '复制值' : 'Copy Value',
-      onPressed: () {
-        unSelect(editableTextState);
-        Clipboard.setData(ClipboardData(text: editableTextState.textEditingValue.text)).then((value) {
-          if (context.mounted) FlutterToastr.show(AppLocalizations.of(context)!.copied, context);
-          editableTextState.hideToolbar();
-        });
-      },
-      type: ContextMenuButtonType.custom,
-    ),
+    // “复制值”在 header 等场景有用；body 整个文本即全部内容，用全选即可，故可关闭
+    if (copyValue)
+      ContextMenuButtonItem(
+        label: Localizations.localeOf(context) == const Locale.fromSubtags(languageCode: 'zh') ? '复制值' : 'Copy Value',
+        onPressed: () {
+          unSelect(editableTextState);
+          Clipboard.setData(ClipboardData(text: editableTextState.textEditingValue.text)).then((value) {
+            if (context.mounted) FlutterToastr.show(AppLocalizations.of(context)!.copied, context);
+            editableTextState.hideToolbar();
+          });
+        },
+        type: ContextMenuButtonType.custom,
+      ),
     ContextMenuButtonItem(
       onPressed: () {
         editableTextState.selectAll(SelectionChangedCause.tap);
@@ -196,6 +246,13 @@ Widget contextMenu(BuildContext context, EditableTextState editableTextState, {C
       type: ContextMenuButtonType.selectAll,
     ),
   ];
+
+  //选中的文本，未选中时回退为整个值
+  final value = editableTextState.textEditingValue;
+  var payload = value.selection.textInside(value.text).trim();
+  if (payload.isEmpty) payload = value.text;
+
+  list.addAll(sendToToolItems(context, payload, () => editableTextState.hideToolbar()));
 
   if (customItem != null) {
     list.add(customItem);
@@ -214,6 +271,68 @@ Widget contextMenu(BuildContext context, EditableTextState editableTextState, {C
     anchors: editableTextState.contextMenuAnchors,
     buttonItems: list,
   );
+}
+
+/// “发送到解码器 / AES 解密” 菜单项，[payload] 为空时返回空列表
+List<ContextMenuButtonItem> sendToToolItems(BuildContext context, String payload, VoidCallback onDone) {
+  if (payload.isEmpty) return const [];
+
+  final bool isZh = Localizations.localeOf(context) == const Locale.fromSubtags(languageCode: 'zh');
+  return [
+    ContextMenuButtonItem(
+      label: isZh ? '发送到解码器' : 'Send to Decoder',
+      onPressed: () {
+        encodeWindow(EncoderType.base64, context, payload);
+        onDone();
+      },
+      type: ContextMenuButtonType.custom,
+    ),
+    ContextMenuButtonItem(
+      label: isZh ? '发送到 AES 解密' : 'Send to AES Decrypt',
+      onPressed: () {
+        openAesWindow(context, payload);
+        onDone();
+      },
+      type: ContextMenuButtonType.custom,
+    ),
+  ];
+}
+
+/// code_forge 右键菜单版的“发送到解码器 / AES 解密”，与 [sendToToolItems] 同两项、同标签。
+/// [payloadBuilder] 返回选中文本、无选区时回退全文；为空则不追加任何菜单项。
+/// code_forge 的自定义菜单只在桌面端渲染，移动端选择工具栏没有扩展点。
+List<CustomContextMenu> codeForgeSendToToolItems(BuildContext context, String Function() payloadBuilder) {
+  final payload = payloadBuilder().trim();
+  if (payload.isEmpty) return const [];
+
+  final bool isZh = Localizations.localeOf(context) == const Locale.fromSubtags(languageCode: 'zh');
+  return [
+    CustomContextMenu(
+      label: isZh ? '发送到解码器' : 'Send to Decoder',
+      description: '',
+      onPress: () => encodeWindow(EncoderType.base64, context, payload),
+    ),
+    CustomContextMenu(
+      label: isZh ? '发送到 AES 解密' : 'Send to AES Decrypt',
+      description: '',
+      onPress: () => openAesWindow(context, payload),
+    ),
+  ];
+}
+
+/// SelectionArea（SelectableRegionState）的右键菜单，用于 body 的虚拟化 / 超大文本等区域选择场景。
+/// [selected] 由调用方通过 SelectableRegion.onSelectionChanged 捕获。
+/// body 场景不提供“复制值”（复制全部用全选即可）。
+Widget selectableRegionContextMenu(BuildContext context, SelectableRegionState state, String selected) {
+  final payload = selected.trim();
+
+  //复用平台默认的 复制/全选/分享 项，再追加“发送到解码器/AES”
+  final list = <ContextMenuButtonItem>[
+    ...state.contextMenuButtonItems,
+    ...sendToToolItems(context, payload, () => state.hideToolbar()),
+  ];
+
+  return AdaptiveTextSelectionToolbar.buttonItems(anchors: state.contextMenuAnchors, buttonItems: list);
 }
 
 void unSelect(EditableTextState editableTextState) {
@@ -264,8 +383,9 @@ class _FutureWidgetState<T> extends State<_FutureWidget<T>> {
   @override
   void didUpdateWidget(covariant _FutureWidget<T> old) {
     super.didUpdateWidget(old);
-    if (old.future != widget.future || old.initialData != widget.initialData) {
-      _data = widget.initialData;
+    // Future 实例变化（如 body 子树重建）时，继续展示当前已有的内容直到新结果返回，
+    // 不重置回 initialData，避免界面出现“刷新/闪烁”。
+    if (old.future != widget.future) {
       _subscribe();
     }
   }

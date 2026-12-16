@@ -116,12 +116,12 @@ class _XmlViewerPageState extends State<XmlViewerPage> {
   Future<void> _openFile() async {
     String? path;
     try {
-      final result = await FilePicker.pickFiles(type: FileType.any);
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      path = picked?.path;
     } catch (_) {
       // 某些平台（e.g. Linux）custom + extensions 可能抛错，回退到任意类型
-      final result = await FilePicker.pickFiles();
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile();
+      path = picked?.path;
     }
 
     if (path == null) return;
@@ -148,8 +148,8 @@ class _XmlViewerPageState extends State<XmlViewerPage> {
       return;
     }
 
-    String? path = await FilePicker.saveFile(fileName: 'data.xml', bytes: utf8.encode(text));
-    if (path == null) return;
+    final saved = await FilePicker.saveFile(fileName: 'data.xml', bytes: utf8.encode(text));
+    if (saved == null) return;
     if (mounted) _toast(localizations.saveSuccess);
   }
 
@@ -230,7 +230,7 @@ class _XmlViewerPageState extends State<XmlViewerPage> {
     return Padding(
       padding: const EdgeInsets.all(8),
       child: Container(
-        decoration: BoxDecoration(border: Border.all(color: Colors.black12)),
+        decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor)),
         child: CodeForge(
           // CodeForge 的 lineWrap 是 late final，切换换行靠新 key 重建；
           // controller 在 State 里复用，文本不会丢。

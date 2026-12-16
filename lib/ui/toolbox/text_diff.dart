@@ -305,11 +305,11 @@ class _TextDiffPageState extends State<TextDiffPage> {
   Future<void> _openFileInto(CodeForgeController target) async {
     String? path;
     try {
-      final result = await FilePicker.pickFiles(type: FileType.any);
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      path = picked?.path;
     } catch (_) {
-      final result = await FilePicker.pickFiles();
-      path = result?.files.single.path;
+      final picked = await FilePicker.pickFile();
+      path = picked?.path;
     }
 
     if (path == null) return;
@@ -451,7 +451,7 @@ class _TextDiffPageState extends State<TextDiffPage> {
       Expanded(
         child: Container(
           margin: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-          decoration: BoxDecoration(border: Border.all(color: Colors.black12)),
+          decoration: BoxDecoration(border: Border.all(color: Theme.of(context).dividerColor)),
           child: CodeForge(
             // CodeForge 的 lineWrap 是 late final，切换得新 key 重建；
             // controller 在 State 持有，重建不丢文本与撤销栈。
