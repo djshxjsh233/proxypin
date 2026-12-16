@@ -61,8 +61,15 @@ class McpServer {
 
   /// 内置只读工具集（不依赖具体 [McpServer] 实例），供设置页展示工具目录。
   /// 返回的 handler 依赖真实抓包存储，仅用于元数据展示时不会被调用。
+  /// 去重：上游内置只读工具大多与自研 64 工具重叠（list_flows=get_request_list、
+  /// search_flows=search_requests、get_flow_detail/body=get_request_detail、
+  /// list_histories=get_histories、get_proxy_status 同名、export_flow_curl 被
+  /// generate_code 的 curl 语言覆盖），只保留独有的 WebSocket 帧分页与 SSL 列表，
+  /// 且名称统一为自研的 request 命名。完整对照表见 docs/mcp-tool-dedupe.md。
+  static const Set<String> _builtinAllowlist = {'get_request_messages', 'get_ssl_proxying_list'};
+
   static List<McpTool> builtinTools(FlowStore store, {required bool Function() redactEnabled}) =>
-      _buildTools(store, redactEnabled);
+      _buildTools(store, redactEnabled).where((t) => _builtinAllowlist.contains(t.name)).toList();
 
   /// 处理一条已解析的 JSON-RPC 请求；通知（无 id）返回 null。
   Future<Map<String, dynamic>?> handle(Map<String, dynamic> message) async {
@@ -183,7 +190,7 @@ class McpServer {
             'properties': {
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'limit': {'type': 'integer', 'description': 'Max items, default 20, max 100'},
               'offset': {'type': 'integer', 'description': 'Pagination offset, default 0'},
@@ -242,7 +249,7 @@ class McpServer {
             'properties': {
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'keyword': {'type': 'string', 'description': 'Substring to search in request/response bodies'},
               'side': {
@@ -287,7 +294,7 @@ class McpServer {
               'id': {'type': 'string', 'description': 'Flow id from list_flows'},
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'redact': {
                 'type': 'boolean',
@@ -316,7 +323,7 @@ class McpServer {
               'id': {'type': 'string'},
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'side': {'type': 'string', 'enum': ['request', 'response'], 'description': 'default response'},
               'offset': {'type': 'integer', 'description': 'Byte offset, default 0'},
@@ -339,7 +346,7 @@ class McpServer {
           },
         ),
         McpTool(
-          name: 'get_flow_messages',
+          name: 'get_request_messages',
           description:
               'Page WebSocket frames of a flow (newest have byte-budget priority). Text frames include payload text. '
               'Binary frames are placeholders by default; pass include_binary=true to get their payload as base64 '
@@ -350,7 +357,7 @@ class McpServer {
               'id': {'type': 'string'},
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'offset': {'type': 'integer'},
               'limit': {'type': 'integer', 'description': 'Max frames, default/max 200'},
@@ -407,7 +414,7 @@ class McpServer {
               'id': {'type': 'string'},
               'history_id': {
                 'type': 'integer',
-                'description': 'Saved history session id from list_histories; omit for live capture'
+                'description': 'Saved history session id from get_histories; omit for live capture'
               },
               'redact': {
                 'type': 'boolean',
