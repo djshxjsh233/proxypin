@@ -18,15 +18,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:proxypin/network/util/logger.dart';
-import 'package:proxypin/utils/platform.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:proxypin/mcp/mcp_listen_options.dart';
+import 'package:proxypin/network/util/logger.dart';
+import 'package:proxypin/storage/path.dart';
+import 'package:proxypin/ui/component/model/search_model.dart';
+import 'package:proxypin/utils/platform.dart';
 
 /// @author wanghongen
 /// 2024/1/1
 class ColorMapping {
   static final Map<String, Color> colors = {
-    "Blue": Colors.blue,
+    "Blue": Color(0xFF4A6CF7),
     "Pink": Colors.pink,
     "Red": Colors.red,
     "Purple": Colors.deepPurple,
@@ -50,28 +53,53 @@ class ColorMapping {
 class ThemeModel {
   ThemeMode mode;
   bool useMaterial3;
-  String color = "Pink";
+  bool useAmoled;
+  String color = "Blue";
 
-  ThemeModel({this.mode = ThemeMode.system, this.useMaterial3 = true});
+  ThemeModel({this.mode = ThemeMode.system, this.useMaterial3 = true, this.useAmoled = false});
 
-  ThemeModel copy({ThemeMode? mode, bool? useMaterial3}) => ThemeModel(
-        mode: mode ?? this.mode,
-        useMaterial3: useMaterial3 ?? this.useMaterial3,
-      );
+  ThemeModel copy({ThemeMode? mode, bool? useMaterial3, bool? useAmoled}) => ThemeModel(
+    mode: mode ?? this.mode,
+    useMaterial3: useMaterial3 ?? this.useMaterial3,
+    useAmoled: useAmoled ?? this.useAmoled,
+  );
 
   Color get themeColor => ColorMapping.colors[color] ?? Colors.blue;
 }
 
 class AppConfiguration {
-  static const String version = "1.3.1";
+  static const String version = "1.4.2";
 
   ValueNotifier<bool> globalChange = ValueNotifier(false);
+
+  Map<String, dynamic>? _trafficSearch;
+
+  /// 是否记住上次搜索；关闭时不读写搜索条件，并清除已保存的内容
+  bool _rememberSearch = false;
+
+  bool get rememberSearch => _rememberSearch;
+
+  set rememberSearch(bool value) {
+    _rememberSearch = value;
+    if (!value) _trafficSearch = null;
+  }
+
+  SearchModel? get trafficSearch {
+    if (!rememberSearch || _trafficSearch == null) return null;
+    return SearchModel.fromSearchPreferences(_trafficSearch!);
+  }
+
+  Future<void> saveTrafficSearch(SearchModel model) {
+    if (!rememberSearch) return Future.value();
+    _trafficSearch = model.toSearchPreferences();
+    return flushConfig();
+  }
 
   ThemeModel _theme = ThemeModel();
   Locale? _language;
 
   //是否显示更新内容公告
-  bool upgradeNoticeV30 = true;
+  bool upgradeNoticeV42 = true;
 
   /// 是否启用画中画
   ValueNotifier<bool> pipEnabled = ValueNotifier(Platform.isAndroid);
@@ -94,11 +122,17 @@ class AppConfiguration {
   /// 清空抓包前确认
   bool clearConfirm = false;
 
+  /// 是否使用 12 小时制（AM/PM）显示请求时间
+  bool _use12HourFormat = false;
+
   //桌面window大小
   Size? windowSize;
 
   //桌面window位置
   Offset? windowPosition;
+
+  //Windows保存窗口位置时使用的DPI比例
+  double? windowPositionScale;
 
   //左侧面板占比
   double panelRatio = 0.3;
@@ -106,7 +140,36 @@ class AppConfiguration {
   /// 关闭窗口时最小化到系统托盘
   bool? minimizeToTray;
 
-  AppConfiguration._();
+  /// 是否启用 MCP 服务
+  bool mcpEnabled = false;
+
+  /// 导出给 AI 时是否脱敏 Authorization/Cookie
+  bool mcpRedactEnabled = true;
+
+  /// 移动端是否要求客户端使用访问令牌鉴权，默认开启。
+  bool mcpAuthEnabled = true;
+
+  /// 移动端访问 token；关闭鉴权时保留，重新开启后可复用。
+  String? mcpToken;
+
+  /// 移动端监听地址，仅支持 127.0.0.1 和 0.0.0.0；桌面端忽略此配置。
+  String mcpBindAddress = McpListenOptions.anyAddress;
+
+  /// MCP 服务监听端口。为 null/非法时使用默认端口 9010，
+  /// 被占用时由服务回退到系统随机端口。
+  int? mcpPort;
+
+  /// 桌面端工具栏已固定的快捷功能 id 列表
+  static const List<String> defaultToolbarPins = ['requestRewrite', 'requestMap', 'script'];
+
+  final ValueNotifier<List<String>> toolbarPins = ValueNotifier(defaultToolbarPins);
+
+  final File? _configFile;
+
+  AppConfiguration._() : _configFile = null;
+
+  @visibleForTesting
+  AppConfiguration.forFile(File file) : _configFile = file;
 
   /// 单例
   static AppConfiguration? _instance;
@@ -146,6 +209,16 @@ class AppConfiguration {
     flushConfig();
   }
 
+  /// 深色模式下使用 AMOLED 纯黑背景
+  bool get useAmoled => _theme.useAmoled;
+
+  set useAmoled(bool value) {
+    if (value == useAmoled) return;
+    _theme.useAmoled = value;
+    globalChange.value = !globalChange.value;
+    flushConfig();
+  }
+
   Color get themeColor => _theme.themeColor;
 
   set setThemeColor(String colorName) {
@@ -167,7 +240,17 @@ class AppConfiguration {
     flushConfig();
   }
 
+  bool get use12HourFormat => _use12HourFormat;
+
+  set use12HourFormat(bool value) {
+    if (value == _use12HourFormat) return;
+    _use12HourFormat = value;
+    globalChange.value = !globalChange.value;
+    flushConfig();
+  }
+
   Future<File> get _path async {
+    if (_configFile != null) return _configFile;
     if (Platforms.isDesktop()) {
       var userHome = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
       return File('$userHome${Platform.pathSeparator}.proxypin${Platform.pathSeparator}ui_config.json');
@@ -197,12 +280,21 @@ class AppConfiguration {
 
     try {
       Map<String, dynamic> config = jsonDecode(json);
-      var mode =
-          ThemeMode.values.firstWhere((element) => element.name == config['mode'], orElse: () => ThemeMode.system);
-      _theme = ThemeModel(mode: mode, useMaterial3: config['useMaterial3'] ?? true);
+      rememberSearch = config['rememberSearch'] ?? false;
+      final search = config['trafficSearch'];
+      _trafficSearch = rememberSearch && search is Map<String, dynamic> ? search : null;
+      var mode = ThemeMode.values.firstWhere(
+        (element) => element.name == config['mode'],
+        orElse: () => ThemeMode.system,
+      );
+      _theme = ThemeModel(
+        mode: mode,
+        useMaterial3: config['useMaterial3'] ?? true,
+        useAmoled: config['useAmoled'] ?? false,
+      );
       _theme.color = config['themeColor'] ?? "Blue";
 
-      upgradeNoticeV30 = config['upgradeNoticeV30'] ?? true;
+      upgradeNoticeV42 = config['upgradeNoticeV42'] ?? true;
       _language = config['language'] == null
           ? null
           : Locale.fromSubtags(languageCode: config['language'], scriptCode: config['languageScript']);
@@ -213,51 +305,96 @@ class AppConfiguration {
       memoryCleanupThreshold = config['memoryCleanupThreshold'];
       autoReadEnabled = config['autoReadEnabled'] ?? true;
       clearConfirm = config['clearConfirm'] ?? false;
+      _use12HourFormat = config['use12HourFormat'] ?? false;
 
-      windowSize =
-          config['windowSize'] == null ? null : Size(config['windowSize']['width'], config['windowSize']['height']);
+      windowSize = config['windowSize'] == null
+          ? null
+          : Size(config['windowSize']['width'], config['windowSize']['height']);
       windowPosition = config['windowPosition'] == null
           ? null
           : Offset(config['windowPosition']['dx'], config['windowPosition']['dy']);
+      final positionScale = config['windowPositionScale'];
+      windowPositionScale = positionScale is num ? positionScale.toDouble() : null;
       if (config['panelRatio'] != null) {
         panelRatio = config['panelRatio'];
       }
       minimizeToTray = config['minimizeToTray'];
+
+      mcpEnabled = config['mcpEnabled'] ?? false;
+      // 旧版自研 MCP 配置迁移：mcp_config.json 的 autoStart/port 带到新配置，
+      // 避免合并上游 MCP 后用户已配好的自启动与端口失效。
+      if (!config.containsKey('mcpEnabled')) {
+        try {
+          var legacy = await Paths.getPath('mcp_config.json');
+          if (await legacy.exists()) {
+            var legacyJson = jsonDecode(await legacy.readAsString()) as Map<String, dynamic>;
+            mcpEnabled = legacyJson['autoStart'] == true;
+            var legacyPort = legacyJson['port'];
+            if (legacyPort is int && legacyPort > 0 && legacyPort <= 65535) {
+              config['mcpPort'] = legacyPort;
+            }
+          }
+        } catch (e) {
+          logger.e('migrate legacy mcp config error', error: e);
+        }
+      }
+      mcpRedactEnabled = config['mcpRedactEnabled'] ?? true;
+      mcpAuthEnabled = config['mcpAuthEnabled'] ?? true;
+      mcpToken = config['mcpToken'] as String?;
+      mcpBindAddress = McpListenOptions.normalizeAddress(config['mcpBindAddress']);
+      var port = config['mcpPort'];
+      mcpPort = port is int && port > 0 && port <= 65535 ? port : null;
+      var pins = config['toolbarPins'];
+      if (pins is List) {
+        toolbarPins.value = pins.map((e) => e.toString()).toList();
+      }
+      if (!rememberSearch && config.containsKey('trafficSearch')) {
+        await flushConfig();
+      }
     } catch (e) {
       logger.e(e);
     }
   }
 
   /// 是否正在写入
-  bool _isWriting = false;
+  Future<void>? _writing;
+  bool _writePending = false;
 
   /// 刷新配置文件
-  Future<void> flushConfig() async {
-    if (_isWriting) return;
-    _isWriting = true;
+  Future<void> flushConfig() {
+    _writePending = true;
+    return _writing ??= _writeConfig();
+  }
 
-    var file = await _path;
-    var exists = await file.exists();
-    if (!exists) {
-      file = await file.create(recursive: true);
+  Future<void> _writeConfig() async {
+    try {
+      final file = await _path;
+      if (!await file.exists()) await file.create(recursive: true);
+      // A search edit or clear can arrive while another preference is being written.
+      while (_writePending) {
+        _writePending = false;
+        await file.writeAsString(jsonEncode(toJson()));
+      }
+    } finally {
+      _writing = null;
     }
-
-    var json = jsonEncode(toJson());
-    await file.writeAsString(json);
-    _isWriting = false;
   }
 
   Map<String, dynamic> toJson() {
     return {
+      if (rememberSearch && _trafficSearch != null) 'trafficSearch': _trafficSearch,
       'mode': _theme.mode.name,
       'themeColor': _theme.color,
       'useMaterial3': _theme.useMaterial3,
-      'upgradeNoticeV30': upgradeNoticeV30,
+      'useAmoled': _theme.useAmoled,
+      'upgradeNoticeV42': upgradeNoticeV42,
       "language": _language?.languageCode,
       "languageScript": _language?.scriptCode,
       "headerViewMode": headerViewMode,
       "autoReadEnabled": autoReadEnabled,
       "clearConfirm": clearConfirm,
+      'rememberSearch': rememberSearch,
+      "use12HourFormat": _use12HourFormat,
       if (memoryCleanupThreshold != null) 'memoryCleanupThreshold': memoryCleanupThreshold,
       if (Platforms.isMobile()) 'pipEnabled': pipEnabled.value,
       if (Platforms.isMobile()) 'pipIcon': pipIcon.value ? true : null,
@@ -266,8 +403,17 @@ class AppConfiguration {
         "windowSize": windowSize == null ? null : {"width": windowSize?.width, "height": windowSize?.height},
       if (Platforms.isDesktop())
         "windowPosition": windowPosition == null ? null : {"dx": windowPosition?.dx, "dy": windowPosition?.dy},
+      if (Platform.isWindows) 'windowPositionScale': windowPositionScale,
       if (Platforms.isDesktop()) 'panelRatio': panelRatio,
       if (Platforms.isDesktop()) 'minimizeToTray': minimizeToTray,
+      if (Platforms.isDesktop()) 'toolbarPins': toolbarPins.value,
+      // MCP 配置所有平台都写入
+      'mcpEnabled': mcpEnabled,
+      'mcpRedactEnabled': mcpRedactEnabled,
+      'mcpAuthEnabled': mcpAuthEnabled,
+      if (mcpToken != null) 'mcpToken': mcpToken,
+      'mcpBindAddress': mcpBindAddress,
+      if (mcpPort != null) 'mcpPort': mcpPort,
     };
   }
 }

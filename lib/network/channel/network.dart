@@ -24,9 +24,15 @@ import 'package:proxypin/network/channel/channel.dart';
 import 'package:proxypin/network/channel/channel_context.dart';
 import 'package:proxypin/network/channel/channel_dispatcher.dart';
 import 'package:proxypin/network/components/host_filter.dart';
+import 'package:proxypin/network/components/manager/client_cert_manager.dart';
 import 'package:proxypin/network/handle/relay_handle.dart';
+import 'package:proxypin/network/http/http.dart';
+import 'package:proxypin/network/mqtt/protocol_sniffer.dart';
 import 'package:proxypin/network/socks/socks5.dart';
 import 'package:proxypin/network/util/attribute_keys.dart';
+import 'package:proxypin/network/util/cert/emudhra.dart';
+import 'package:proxypin/network/util/cert/legacy_chain_selector.dart';
+import 'package:proxypin/network/util/client_hello.dart';
 import 'package:proxypin/network/util/crts.dart';
 import 'package:proxypin/network/util/logger.dart';
 import 'package:proxypin/network/util/process_info.dart';
@@ -87,7 +93,7 @@ class Server extends Network {
       var channel = Channel(socket);
       _connections.add(channel);
 
-      socket.done.whenComplete(() => _connections.remove(channel));
+      socket.done.whenComplete(() => _connections.remove(channel)).onError((_, __) {});
 
       ChannelContext channelContext = ChannelContext();
       channelContext.clientChannel = channel;
@@ -158,6 +164,13 @@ class Server extends Network {
       }
     }
 
+    // h2c一旦确认，后续TCP分片始终属于HTTP/2，不能再嗅探成TLS/SOCKS。
+    // 过滤域名仍由HTTP处理器跳过记录，不在HPACK已重编码后切换为裸转发。
+    if (channelContext.isHttp2PriorKnowledge) {
+      channel.dispatcher.channelRead(channelContext, channel, data);
+      return;
+    }
+
     HostAndPort? hostAndPort = channelContext.host;
 
     //黑名单 或 没开启https 直接转发
@@ -189,6 +202,27 @@ class Server extends Network {
     var hostAndPort = channelContext.host;
     String? serviceName = TLS.getDomain(data) ?? hostAndPort?.host;
     Channel? remoteChannel;
+
+    // 在任何 await 之前固定本次连接的模式和 CONNECT UA，避免配置更新或后续请求造成串用。
+    final configuredChain = configuration.emudhraChain;
+    final connectRequest = channelContext.currentRequest;
+    final connectUserAgent = configuredChain == EmudhraChains.auto &&
+            connectRequest != null &&
+            connectRequest.method == HttpMethod.connect
+        ? connectRequest.headers.get('User-Agent')
+        : null;
+    TlsClientHello? clientHello;
+    if (configuredChain == EmudhraChains.auto) {
+      clientHello = TlsClientHello.parse(data);
+    }
+    final selectedChainId = LegacyChainSelector.resolve(configuredChain,
+        clientHello: clientHello, userAgent: connectUserAgent);
+    if (configuredChain == EmudhraChains.auto) {
+      logger.d('[${channelContext.clientChannel?.id}] $serviceName auto legacy chain: '
+          '${selectedChainId ?? 'normal'}, ja3: ${clientHello?.ja3Hash ?? 'unavailable'}, '
+          'ua: ${connectUserAgent == null ? 'absent' : 'present'}');
+    }
+
     try {
       bool isHttp = true;
 
@@ -225,16 +259,44 @@ class Server extends Network {
 
       if (remoteChannel != null && !remoteChannel.isSsl) {
         var supportProtocols = configuration.enabledHttp2 ? TLS.supportProtocols(data) : ['http/1.1'];
+        // 与转发路径一致：含 h2 时带上 http/1.1 兜底，让 h1-only 上游显式选择
+        if (supportProtocols?.contains('h2') == true && supportProtocols?.contains('http/1.1') == false) {
+          supportProtocols = [...supportProtocols!, 'http/1.1'];
+        }
+        if (supportProtocols?.isEmpty == true) supportProtocols = null;
         await remoteChannel.startSecureSocket(channelContext, host: serviceName, supportedProtocols: supportProtocols);
       }
 
       //ssl自签证书
-      var certificate = await CertificateManager.getCertificateContext(serviceName!);
+      var certificate = await CertificateManager.getCertificateContext(serviceName!, chainId: selectedChainId);
       var selectedProtocol = remoteChannel?.selectedProtocol;
 
-      var supportedProtocols = selectedProtocol != null ? [selectedProtocol] : ['http/1.1'];
+      final offeredProtocols = TLS.supportProtocols(data);
+      List<String>? supportedProtocols;
+      if (selectedProtocol != null) {
+        supportedProtocols = [selectedProtocol];
+      } else if (remoteChannel != null && remoteChannel.isSsl) {
+        // 上游已完成握手但未选择 ALPN（h1-only 服务器/中间盒）：
+        // 优先让客户端也走 HTTP/1.1，端到端协议一致，避免协议转换；
+        // 客户端只提供 h2 时原样提供，由 h2<->h1 转换层桥接。
+        final nonH2 = offeredProtocols?.where((p) => p != 'h2' && p != 'h2-14').toList();
+        supportedProtocols = (nonH2?.isNotEmpty == true) ? nonH2 : offeredProtocols;
+      } else {
+        supportedProtocols = offeredProtocols?.isNotEmpty == true
+            ? (configuration.enabledHttp2
+                ? offeredProtocols
+                : offeredProtocols!.where((protocol) => protocol != 'h2').toList())
+            : ['http/1.1'];
+      }
+      if (supportedProtocols?.isEmpty == true) supportedProtocols = null;
 
-      certificate.setAlpnProtocols(supportedProtocols, true);
+      if (supportedProtocols != null) certificate.setAlpnProtocols(supportedProtocols, true);
+
+      final httpDecoder = channel.dispatcher.decoder;
+      final httpEncoder = channel.dispatcher.encoder;
+      final httpHandler = channel.dispatcher.handler;
+      channel.dispatcher.channelHandle(RawCodec(),
+          ProtocolSniffer(hostAndPort, serviceName, httpDecoder, httpEncoder, httpHandler));
 
       //处理客户端ssl握手
       var secureSocket = await SecureSocket.secureServer(channel.socket, certificate,
@@ -253,7 +315,9 @@ class Server extends Network {
       //客户端ssl验证失败时, 拉取远程服务器真实证书重新生成叶子证书, 客户端重连后即可通过校验
       if (error is TlsException && serviceName != null) {
         try {
-          var refreshed = await CertificateManager.generateByRemoteCert(serviceName, remoteChannel?.peerCertificate);
+          var refreshed = await CertificateManager.generateByRemoteCert(
+              serviceName, remoteChannel?.peerCertificate,
+              chainId: selectedChainId);
           if (refreshed) {
             logger.i('[${channelContext.clientChannel?.id}] $serviceName regenerate certificate by remote cert');
           }
@@ -301,8 +365,9 @@ class Client extends Network {
 
   /// ssl连接
   Future<Channel> secureConnect(HostAndPort hostAndPort, ChannelContext channelContext) async {
+    SecurityContext? context = await ClientCertManager.securityContextForHost(hostAndPort.host);
     return SecureSocket.connect(_stripIPv6Brackets(hostAndPort.host), hostAndPort.port,
-        timeout: const Duration(seconds: 3), onBadCertificate: (certificate) => true).then((socket) {
+        context: context, timeout: const Duration(seconds: 3), onBadCertificate: (certificate) => true).then((socket) {
       var channel = Channel(socket);
       channelContext.serverChannel = channel;
       return listen(channel, channelContext);

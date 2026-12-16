@@ -39,7 +39,6 @@ import 'package:proxypin/ui/desktop/setting/request_rewrite.dart';
 import 'package:proxypin/ui/desktop/setting/script.dart';
 import 'package:proxypin/ui/toolbox/aes_page.dart';
 import 'package:proxypin/utils/platform.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../desktop/setting/request_breakpoint.dart';
 import '../desktop/setting/request_crypto.dart';
@@ -153,7 +152,7 @@ Widget multiWindow(String windowId, Map<dynamic, dynamic> argument) {
   }
 
   if (argument['name'] == 'AesPage') {
-    return AesPage();
+    return AesPage(text: argument['text']);
   }
 
   //脚本日志
@@ -183,7 +182,8 @@ enum Operation {
   update,
   delete,
   enabled,
-  refresh;
+  refresh,
+  reorder;
 
   static Operation of(String name) {
     return values.firstWhere((element) => element.name == name);
@@ -193,15 +193,31 @@ enum Operation {
 class MultiWindow {
   static Function(String widgetName, Map<String, dynamic>? args)? onOpenWindow;
 
+  /// 单例型子窗口（编辑共享配置的管理器页）：重复打开时前置已有窗口而不是再开一个，
+  /// 避免多个窗口各自加载/保存同一配置互相覆盖，导致编辑静默丢失
+  static const Set<String> _singletonWidgets = {
+    'RequestRewriteWidget',
+    'RequestMapPage',
+    'RequestCryptoPage',
+    'ScriptWidget',
+    'RequestBreakpointPage',
+    'ScriptConsoleWidget',
+  };
+
+  /// 正在创建中的单例窗口：createWindow 需启动新 engine 耗时数百毫秒，
+  /// 期间连点在原生窗口注册表里还查不到，会重复开
+  static final Set<String> _openingWidgets = {};
+
   /// 刷新请求重写
   static Future<void> invokeRefreshRewrite(Operation operation,
-      {int? index, RequestRewriteRule? rule, List<RewriteItem>? items, bool? enabled}) async {
+      {int? index, RequestRewriteRule? rule, List<RewriteItem>? items, bool? enabled, List<int>? order}) async {
     await DesktopMultiWindow.invokeMainWindowMethod("refreshRequestRewrite", {
       "enabled": enabled,
       "operation": operation.name,
       'index': index,
       'rule': rule?.toJson(),
-      'items': items?.map((e) => e.toJson()).toList()
+      'items': items?.map((e) => e.toJson()).toList(),
+      'order': order
     });
   }
 
@@ -212,23 +228,54 @@ class MultiWindow {
       return WindowController.fromWindowId('0'); // Dummy controller
     }
 
-    var ratio = 1.0;
-    if (Platform.isWindows) {
-      ratio = WindowManager.instance.getDevicePixelRatio();
+    if (_singletonWidgets.contains(widgetName)) {
+      var existing = await _focusSingletonWindow(widgetName);
+      if (existing != null) return existing;
+      if (!_openingWidgets.add(widgetName)) {
+        return WindowController.fromWindowId('0'); // 正在创建中（连点），忽略本次点击
+      }
     }
-    registerMethodHandler();
-    final window = await DesktopMultiWindow.createWindow(jsonEncode(
-      {'name': widgetName, ...?args},
-    ));
 
-    if (!Platform.isMacOS) {
-      window.setTitle(title);
+    try {
+      registerMethodHandler();
+      return DesktopMultiWindow.createWindow(
+        jsonEncode({'name': widgetName, ...?args}),
+        title: Platform.isMacOS ? null : title,
+        size: size,
+      );
+    } finally {
+      _openingWidgets.remove(widgetName);
     }
-    await window.center();
-    await window.setSize(Size(size.width * ratio, size.height * ratio));
-    await window.show();
+  }
 
-    return window;
+  /// 查找已存在的单例子窗口并前置。窗口销毁后原生注册表可能短暂残留已注销 channel 的条目，
+  /// 残留条目 focus 失败时跳过继续扫描；整体查询异常返回 null，调用方回落到新建窗口
+  static Future<WindowController?> _focusSingletonWindow(String widgetName) async {
+    try {
+      for (var window in await WindowController.getAll()) {
+        String? name;
+        try {
+          var decoded = jsonDecode(window.arguments);
+          if (decoded is Map<String, dynamic>) {
+            name = decoded['name'] as String?;
+          }
+        } catch (_) {
+          continue; // 主窗口等无 JSON 参数的窗口
+        }
+        if (name != widgetName) continue;
+        try {
+          await window.focus();
+          return window;
+        } catch (e) {
+          // focus 已等待启动中的 channel 就绪；仍失败说明窗口已关闭或启动失败，跳过继续扫描。
+          logger.d('skip focusing unavailable window ${window.windowId}: $e');
+          continue;
+        }
+      }
+    } catch (e) {
+      logger.w('focus singleton window $widgetName failed, fallback to create new: $e');
+    }
+    return null;
   }
 
   static bool _refreshRewrite = false;
@@ -256,6 +303,15 @@ class MultiWindow {
       case Operation.enabled:
         requestRewrites.enabled = arguments['enabled'];
         break;
+      case Operation.reorder:
+        //order 为新的顺序：每个元素是规则在原列表中的下标
+        var newOrder = (arguments['order'] as List<dynamic>).map((e) => e as int).toList();
+        var oldRules = requestRewrites.rules;
+        var reordered = newOrder.map((i) => oldRules[i]).toList();
+        requestRewrites.rules
+          ..clear()
+          ..addAll(reordered);
+        break;
       default:
         break;
     }
@@ -271,6 +327,10 @@ class MultiWindow {
 
 bool _registerHandler = false;
 
+/// 主窗口管理器状态版本号：子窗口经 invokeMainWindowMethod 触发主窗口 reload 后递增，
+/// 观察者（如工具栏快捷图标启用态高亮）据此刷新
+final ValueNotifier<int> managerStateVersion = ValueNotifier<int>(0);
+
 /// 桌面端多窗口 注册方法处理器
 void registerMethodHandler() {
   if (_registerHandler) {
@@ -285,6 +345,7 @@ void registerMethodHandler() {
     }
     if (call.method == 'refreshRequestRewrite') {
       await MultiWindow._handleRefreshRewrite(Operation.of(call.arguments['operation']), call.arguments);
+      managerStateVersion.value++;
       return 'done';
     }
 
@@ -292,6 +353,7 @@ void registerMethodHandler() {
       await ScriptManager.instance.then((value) {
         return value.reloadScript();
       });
+      managerStateVersion.value++;
       return 'done';
     }
 
@@ -299,6 +361,7 @@ void registerMethodHandler() {
       await RequestMapManager.instance.then((value) {
         return value.reloadConfig();
       });
+      managerStateVersion.value++;
       return 'done';
     }
 
@@ -306,6 +369,7 @@ void registerMethodHandler() {
       await RequestCryptoManager.instance.then((value) {
         return value.reloadConfig();
       });
+      managerStateVersion.value++;
       return 'done';
     }
 
@@ -313,6 +377,7 @@ void registerMethodHandler() {
       await RequestBreakpointManager.instance.then((value) {
         return value.load();
       });
+      managerStateVersion.value++;
       return 'done';
     }
 
@@ -351,30 +416,42 @@ Future<void> encodeWindow(EncoderType type, BuildContext context, [String? text]
     return;
   }
 
-  var ratio = 1.0;
-  if (Platform.isWindows) {
-    ratio = WindowManager.instance.getDevicePixelRatio();
-  }
-  final window = await DesktopMultiWindow.createWindow(jsonEncode(
-    {'name': 'EncoderWidget', 'type': type.name, 'text': text},
-  ));
   if (!context.mounted) return;
-  await window.setTitle(AppLocalizations.of(context)!.encode);
-  await window.setSize(Size(900 * ratio, 600 * ratio));
-  await window.center();
-  await window.show();
+  final title = AppLocalizations.of(context)!.encode;
+  await DesktopMultiWindow.createWindow(
+    jsonEncode({'name': 'EncoderWidget', 'type': type.name, 'text': text}),
+    title: title,
+    size: const Size(900, 600),
+  );
+}
+
+///打开 AES 窗口
+Future<void> openAesWindow(BuildContext context, String text) async {
+  if (Platforms.isMobile()) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (context) => AesPage(text: text)));
+    return;
+  }
+
+  await DesktopMultiWindow.createWindow(
+    jsonEncode({'name': 'AesPage', 'text': text}),
+    title: 'AES',
+    size: const Size(700, 672),
+  );
 }
 
 Future<void> openScriptConsoleWindow() async {
-  var ratio = 1.0;
-  if (Platform.isWindows) {
-    ratio = WindowManager.instance.getDevicePixelRatio();
+  // 单例窗口：已存在则前置；查询/前置异常或正在创建中，按新窗口处理/忽略
+  var existing = await MultiWindow._focusSingletonWindow('ScriptConsoleWidget');
+  if (existing != null) return;
+  if (!MultiWindow._openingWidgets.add('ScriptConsoleWidget')) return;
+
+  try {
+    await DesktopMultiWindow.createWindow(
+      jsonEncode({'name': 'ScriptConsoleWidget'}),
+      title: 'Script Console',
+      size: const Size(900, 650),
+    );
+  } finally {
+    MultiWindow._openingWidgets.remove('ScriptConsoleWidget');
   }
-  final window = await DesktopMultiWindow.createWindow(jsonEncode(
-    {'name': 'ScriptConsoleWidget'},
-  ));
-  await window.setTitle('Script Console');
-  await window.setSize(Size(900 * ratio, 650 * ratio));
-  await window.center();
-  await window.show();
 }

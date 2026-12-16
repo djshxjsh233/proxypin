@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:date_format/date_format.dart';
+
 import 'package:proxypin/ui/component/multi_window_compat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,6 +37,7 @@ import 'package:proxypin/ui/component/widgets.dart';
 import 'package:proxypin/ui/configuration.dart';
 import 'package:proxypin/ui/content/panel.dart';
 import 'package:proxypin/ui/desktop/request/repeat.dart';
+import 'package:proxypin/utils/replay_task.dart';
 import 'package:proxypin/ui/desktop/setting/request_map.dart';
 import 'package:proxypin/ui/desktop/setting/script.dart';
 import 'package:proxypin/ui/desktop/widgets/highlight.dart';
@@ -45,7 +46,6 @@ import 'package:proxypin/utils/keyword_highlight.dart';
 import 'package:proxypin/utils/lang.dart';
 import 'package:proxypin/utils/python.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../../../utils/export_request.dart';
 import '../common.dart';
@@ -66,6 +66,7 @@ class RequestWidget extends StatefulWidget {
   final MultiSelectController multiSelectController;
   final RequestSelectionHandlers selectionHandlers;
   final Function(VoidCallback refresh)? onMount;
+  final VoidCallback? onUnmount;
 
   VoidCallback? _refresh;
 
@@ -78,7 +79,8 @@ class RequestWidget extends StatefulWidget {
       required this.selectionHandlers,
       required this.index,
       required this.multiSelectController,
-      this.onMount});
+      this.onMount,
+      this.onUnmount});
 
   @override
   State<RequestWidget> createState() => _RequestWidgetState();
@@ -95,13 +97,27 @@ class RequestWidget extends StatefulWidget {
   static void removeAutoReadByIds(Iterable<String> requestIds) {
     _RequestWidgetState.removeAutoReadByIds(requestIds);
   }
+
+  /// 清理行的全部共享状态（已读 + 手动高亮），请求从容器删除/清空时调用
+  static void removeRowStatesByIds(Iterable<String> requestIds) {
+    _RequestWidgetState.removeAutoReadByIds(requestIds);
+    _RequestWidgetState.removeManualHighlightByIds(requestIds);
+  }
+
+  static void clearSelection() {
+    _RequestWidgetState.selectedRequestId.value = null;
+  }
 }
 
 class _RequestWidgetState extends State<RequestWidget> {
-  //选择的节点
-  static _RequestWidgetState? selectedState;
+  //当前选中的请求ID。使用ID而非State保存，避免列表项在新增请求或回收重建后选中状态丢失
+  static final ValueNotifier<String?> selectedRequestId = ValueNotifier<String?>(null);
 
   static LruCacheSet<String> autoReadRequests = LruCacheSet<String>(5000);
+
+  /// 右键手动标记的高亮色（按 requestId 共享存储）：
+  /// 行被回收、域名收起/展开、滚动出屏重建后都不丢失（此前存 State 实例，回收即丢）
+  static final LruCache<String, Color> manualHighlights = LruCache<String, Color>(1000);
 
   static bool markAutoRead(String requestId) {
     return autoReadRequests.add(requestId);
@@ -111,9 +127,13 @@ class _RequestWidgetState extends State<RequestWidget> {
     autoReadRequests.removeAll(requestIds);
   }
 
-  bool selected = false;
+  static void removeManualHighlightByIds(Iterable<String> requestIds) {
+    for (final id in requestIds) {
+      manualHighlights.remove(id);
+    }
+  }
 
-  Color? highlightColor; //高亮颜色
+  Color? highlightColor; //关键词高亮颜色缓存（规则派生，可重建，无需共享）
 
   AppLocalizations get localizations => AppLocalizations.of(context)!;
 
@@ -121,26 +141,47 @@ class _RequestWidgetState extends State<RequestWidget> {
 
   int get selectionCount => widget.multiSelectController.selectedCount;
 
+  bool _selected = false;
+
   @override
   void initState() {
     super.initState();
+    //列表项可能在新增请求或回收后重建，选中状态需从共享ID恢复
+    _selected = selectedRequestId.value == widget.request.requestId;
+    selectedRequestId.addListener(_onSelectionChanged);
     widget._refresh = () => setState(() {});
     widget.onMount?.call(widget.changeState);
   }
 
   @override
   void dispose() {
+    widget.onUnmount?.call();
+    selectedRequestId.removeListener(_onSelectionChanged);
     widget._refresh = null;
     super.dispose();
   }
 
+  ///仅在自身选中状态变化时刷新，避免选中切换时全量重建列表
+  void _onSelectionChanged() {
+    if (!mounted) {
+      return;
+    }
+    final isSelected = selectedRequestId.value == widget.request.requestId;
+    if (isSelected == _selected) {
+      return;
+    }
+    setState(() {
+      _selected = isSelected;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    var theme = Theme.of(context);
     var request = widget.request;
     var response = widget.response.get() ?? request.response;
     var operationName = request.graphqlOperationName;
     String path = widget.displayDomain ? request.domainPath : request.path;
-    String title = '${request.method.name} $path';
 
     var time = formatDate(request.requestTime, [HH, ':', nn, ':', ss]);
     String contentType = response?.contentType.name.toUpperCase() ?? '';
@@ -148,64 +189,64 @@ class _RequestWidgetState extends State<RequestWidget> {
 
     var requestColor = color(path);
     bool selectedInSelectionMode = widget.multiSelectController.contains(request.requestId);
-    return GestureDetector(
-        onLongPress: () {
-          if (!selectionMode) {
-            widget.multiSelectController.enterSelectionMode(widget.request.requestId);
-          }
-        },
-        onSecondaryTapDown: (details) => contextualMenu(details),
-        child: ListTile(
-            minLeadingWidth: 5,
-            textColor: requestColor,
-            selectedColor: requestColor,
-            selectedTileColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
-            leading: _leading(requestColor),
-            trailing: widget.trailing,
-            title: Text.rich(
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                TextSpan(children: [
-                  TextSpan(text: title.fixAutoLines()),
-                  if (operationName != null) graphqlOperationSpan(request, fixAutoLines: true)!,
-                ])),
-            subtitle: Container(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text.rich(
-                    maxLines: 1,
-                    TextSpan(
-                      children: [
-                        TextSpan(text: '#${widget.index} ', style: const TextStyle(fontSize: 11, color: Colors.teal)),
-                        TextSpan(
-                            text:
-                                '$time - [${response?.status.code ?? ''}]  $contentType $packagesSize ${response?.costTime() ?? ''}',
-                            style: const TextStyle(fontSize: 11, color: Colors.grey))
-                      ],
-                    ))),
-            selected: selected || selectedInSelectionMode,
-            dense: true,
-            visualDensity: const VisualDensity(vertical: -4),
-            contentPadding: EdgeInsets.only(left: selectedInSelectionMode ? 6 : 28),
-            onTap: onClick));
-  }
+    bool selected = _selected || selectedInSelectionMode;
 
-  Widget _leading(Color? requestColor) {
-    bool selectedInSelectionMode = widget.multiSelectController.contains(widget.request.requestId);
-
-    var icon = getIcon(widget.response.get() ?? widget.request.response, color: requestColor);
-    if (!selectedInSelectionMode) {
-      return icon;
-    }
-
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(selectedInSelectionMode ? Icons.check_box_outlined : Icons.check_box_outline_blank_outlined,
-          size: 18, color: selectedInSelectionMode ? Theme.of(context).colorScheme.primary : Colors.grey),
-      const SizedBox(width: 4),
-      icon,
-    ]);
+    // 内容沿用旧版（类型图标 + 「METHOD path」标题 + 「#编号 时间 - [状态] 类型 大小 耗时」副行 + 右侧 app 图标）。
+    // Material+InkWell：hover/水波纹由组件自身处理，不触发整行 setState 重建
+    //（之前 MouseRegion+setState 会让图片缩略图每次 hover 都重新解码，闪烁且费性能）。
+    return Material(
+        color: selected ? primarySoftBg(theme) : Colors.transparent,
+        child: InkWell(
+            onTap: onClick,
+            onSecondaryTapDown: (details) => contextualMenu(details),
+            hoverColor: rowHoverColor(theme),
+            child: Container(
+                padding: EdgeInsets.only(
+                    left: selectedInSelectionMode ? 6 : (widget.displayDomain ? 12 : 26), right: 10, top: 7, bottom: 7),
+                child: Row(children: [
+                  if (selectedInSelectionMode) ...[
+                    Icon(Icons.check_box_outlined, size: 18, color: theme.colorScheme.primary),
+                    const SizedBox(width: 4),
+                  ],
+                  getIcon(response, color: requestColor),
+                  const SizedBox(width: 10),
+                  Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text.rich(
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        TextSpan(children: [
+                          TextSpan(text: '${request.method.name} '),
+                          TextSpan(text: path.fixAutoLines()),
+                          if (operationName != null) graphqlOperationSpan(request, fixAutoLines: true)!,
+                        ]),
+                        style: TextStyle(fontSize: 13, height: 1.25, color: requestColor)),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        TextSpan(children: [
+                          TextSpan(text: '#${widget.index} ', style: const TextStyle(fontSize: 11, color: Colors.teal)),
+                          TextSpan(text: '$time - ', style: TextStyle(fontSize: 11, color: text3Color(theme))),
+                          TextSpan(
+                              text: '[${response?.status.code ?? ''}]',
+                              style: TextStyle(fontSize: 11, color: text3Color(theme))),
+                          TextSpan(
+                              text: '  $contentType $packagesSize ${response?.costTime() ?? ''}',
+                              style: TextStyle(fontSize: 11, color: text3Color(theme))),
+                        ])),
+                  ])),
+                  if (widget.trailing != null) ...[const SizedBox(width: 8), widget.trailing!],
+                ]))));
   }
 
   Color? color(String url) {
+    // 手动标记优先，取自共享存储（回收/重建不丢）
+    var manual = manualHighlights.get(widget.request.requestId);
+    if (manual != null) {
+      return manual;
+    }
+
     if (highlightColor != null) {
       return highlightColor;
     }
@@ -215,7 +256,7 @@ class _RequestWidgetState extends State<RequestWidget> {
       return highlightColor;
     }
 
-    return autoReadRequests.contains(widget.request.requestId) ? Colors.grey : null;
+    return autoReadRequests.contains(widget.request.requestId) ? text3Color(Theme.of(context)) : null;
   }
 
   void contextualMenu(TapDownDetails details) {
@@ -418,35 +459,35 @@ class _RequestWidgetState extends State<RequestWidget> {
           label: localizations.red,
           onClick: () {
             setState(() {
-              highlightColor = Colors.red;
+              manualHighlights.set(widget.request.requestId, Colors.red);
             });
           }),
       ContextMenuItem.normal(
           label: localizations.yellow,
           onClick: () {
             setState(() {
-              highlightColor = Colors.yellow.shade600;
+              manualHighlights.set(widget.request.requestId, Colors.yellow.shade600);
             });
           }),
       ContextMenuItem.normal(
           label: localizations.blue,
           onClick: () {
             setState(() {
-              highlightColor = Colors.blue;
+              manualHighlights.set(widget.request.requestId, Colors.blue);
             });
           }),
       ContextMenuItem.normal(
           label: localizations.green,
           onClick: () {
             setState(() {
-              highlightColor = Colors.green;
+              manualHighlights.set(widget.request.requestId, Colors.green);
             });
           }),
       ContextMenuItem.normal(
           label: localizations.gray,
           onClick: () {
             setState(() {
-              highlightColor = Colors.grey;
+              manualHighlights.set(widget.request.requestId, Colors.grey);
             });
           }),
       ContextMenuItem.separator(),
@@ -463,6 +504,7 @@ class _RequestWidgetState extends State<RequestWidget> {
           label: localizations.reset,
           onClick: () {
             setState(() {
+              manualHighlights.remove(widget.request.requestId);
               highlightColor = null;
               autoReadRequests.clear();
             });
@@ -483,7 +525,10 @@ class _RequestWidgetState extends State<RequestWidget> {
     showDialog(
         context: context,
         builder: (BuildContext context) {
-          return CustomRepeatDialog(onRepeat: () => onRepeat(request), prefs: prefs);
+          return CustomRepeatDialog(
+              onScheduled: (cfg) =>
+                  ReplayTaskManager.instance.start(request: request, action: () => onRepeat(request), config: cfg),
+              prefs: prefs);
         });
   }
 
@@ -501,20 +546,12 @@ class _RequestWidgetState extends State<RequestWidget> {
   ///请求编辑
   Future<void> requestEdit() async {
     var size = MediaQuery.of(context).size;
-    var ratio = 1.0;
-    if (Platform.isWindows) {
-      ratio = WindowManager.instance.getDevicePixelRatio();
-    }
 
-    final window = await DesktopMultiWindow.createWindow(jsonEncode(
-      {'name': 'RequestEditor', 'request': widget.request, 'proxyPort': widget.proxyServer.port},
-    ));
-
-    window.setTitle(localizations.requestEdit);
-    window
-      ..setSize(Size(960 * ratio, size.height * ratio))
-      ..center()
-      ..show();
+    await DesktopMultiWindow.createWindow(
+      jsonEncode({'name': 'RequestEditor', 'request': widget.request, 'proxyPort': widget.proxyServer.port}),
+      title: localizations.requestEdit,
+      size: Size(960, size.height),
+    );
   }
 
   // 新窗口打开详情
@@ -548,24 +585,13 @@ class _RequestWidgetState extends State<RequestWidget> {
       return;
     }
 
-    if (!selected) {
-      setState(() {
-        selected = true;
-      });
-    }
+    //切换选中的节点（按请求ID记录，列表项重建后仍能保持选中）
+    selectedRequestId.value = widget.request.requestId;
 
     if (AppConfiguration.current?.autoReadEnabled == true) {
       markAutoRead(widget.request.requestId);
     }
 
-    //切换选中的节点
-    if (selectedState?.mounted == true && selectedState != this) {
-      selectedState?.setState(() {
-        selectedState?.selected = false;
-      });
-    }
-
-    selectedState = this;
     NetworkTabController.current?.change(widget.request, widget.response.get() ?? widget.request.response);
   }
 }

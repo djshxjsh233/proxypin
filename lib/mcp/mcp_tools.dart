@@ -27,13 +27,13 @@ import 'package:proxypin/network/channel/host_port.dart';
 import 'package:proxypin/storage/histories.dart';
 import 'package:proxypin/storage/path.dart';
 import 'package:proxypin/ui/mobile/mobile.dart';
-import 'package:proxypin/mcp/mcp_tool.dart';
+import 'package:proxypin/mcp/protocol/mcp_tool.dart';
 
 /// 构建所有 MCP 工具定义。MCP server 通过 buildMcpTools() 一次性注册。
-Future<List<McpToolDefinition>> buildMcpTools() async {
-  return <McpToolDefinition>[
+Future<List<McpTool>> buildMcpTools() async {
+  return <McpTool>[
     // ---------------- 抓包查询 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'get_request_list',
       description: '获取抓包请求列表（摘要）。支持按域名、方法、关键词过滤与分页。',
       inputSchema: {
@@ -48,7 +48,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolGetRequestList,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_request_detail',
       description: '获取某条抓包请求的完整详情（请求头、请求体、响应头、响应体）。index 为 get_request_list 结果中的序号。',
       inputSchema: {
@@ -60,7 +60,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolGetRequestDetail,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'search_requests',
       description: '按 URL 关键词 / Body 关键词搜索抓包请求，返回完整详情。',
       inputSchema: {
@@ -73,13 +73,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolSearchRequests,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_request_stats',
       description: '抓包统计：总请求数、域名分布、状态码分布、HTTP 方法分布、平均耗时。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolGetRequestStats,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_domain_summary',
       description: '按域名分组汇总抓包数据：请求数、接口路径去重列表。',
       inputSchema: {
@@ -92,13 +92,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 历史记录 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'get_histories',
       description: '列出所有保存的历史抓包会话（非实时，仅为已持久化的历史记录）。返回会话名称、请求数、大小、时间。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolGetHistories,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_history_requests',
       description: '查看指定历史会话的请求列表。传 name（会话名）或 index（会话序号）定位。detail=true 可返回每条的完整数据（请求头/体/响应）。',
       inputSchema: {
@@ -111,7 +111,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolGetHistoryRequests,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_history_request_detail',
       description: '查看某个历史会话中单条请求的完整数据（请求头、请求体、响应头、响应体）。需传会话 name/index 和请求序号 requestIndex。',
       inputSchema: {
@@ -127,13 +127,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 断点管理 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_breakpoints',
       description: '列出当前所有断点拦截规则。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListBreakpoints,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_breakpoint',
       description: '新增断点拦截规则（按 URL 正则匹配，可拦截请求/响应阶段）。',
       inputSchema: {
@@ -149,7 +149,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddBreakpoint,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_breakpoint',
       description: '删除指定断点规则。index 从 list_breakpoints 获取。',
       inputSchema: {
@@ -163,13 +163,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 断点放行/中止 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_pending_intercepts',
       description: '列出当前挂起中的断点（请求/响应），返回 requestId 与摘要。用于配合 release_intercept / abort_intercepts 操作。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListPendingIntercepts,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'release_intercept',
       description: '放行一个挂起的断点。requestId 从 list_pending_intercepts 获取。可选提供 method/uri/headers/body 覆盖原值（空则原样放行）。返回 true 表示成功。',
       inputSchema: {
@@ -185,7 +185,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolReleaseIntercept,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'abort_intercepts',
       description: '中止（丢弃）当前所有挂起的断点请求，使其不发出。返回被中止的数量。',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -193,13 +193,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 加解密 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_crypto_rules',
       description: '列出所有请求加解密规则（含总开关状态）。配置规则后，抓包详情会自动解密匹配请求/响应体。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListCryptoRules,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_crypto_rule',
       description: '新增请求加解密规则。urlPattern 为正则；key 为 AES 密钥；mode=CBC/ECB；padding=PKCS7/ZeroPadding 等；keyLength=128/192/256；CBC 需 iv（或 ivSource=prefix 用密文前 N 字节作 IV）。field 可选：从 JSON body 中提取指定字段解密（如 data 或 items[0].value）。',
       inputSchema: {
@@ -221,7 +221,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddCryptoRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'update_crypto_rule',
       description: '按 index 更新加解密规则。只更新传入的字段，其余保留。',
       inputSchema: {
@@ -244,7 +244,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolUpdateCryptoRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_crypto_rule',
       description: '按 index 删除加解密规则。',
       inputSchema: {
@@ -256,7 +256,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolRemoveCryptoRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'set_crypto_enabled',
       description: '开启/关闭请求加解密总开关。',
       inputSchema: {
@@ -268,7 +268,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolSetCryptoEnabled,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'decrypt_body',
       description: '直接解密一段密文（不依赖规则）。body 可传 base64 密文或原始文本；key/iv/mode/padding/keyLength 指定 AES 参数；ivSource=prefix 时取密文前 N 字节作 IV。返回解密后的文本。分析签名/加密响应体利器。',
       inputSchema: {
@@ -287,7 +287,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolDecryptBody,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'encrypt_body',
       description: '用 AES 加密一段明文（与 decrypt_body 对称，用于验证加密算法/构造请求体）。body 为明文文本；key/iv/mode/padding/keyLength 指定 AES 参数；ivSource=prefix 时自动生成随机 IV 并前置到密文。返回 base64 与 hex 密文。',
       inputSchema: {
@@ -306,7 +306,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolEncryptBody,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'detect_body_encoding',
       description: '自动检测一段 body 的编码/格式：base64、hex、JSON、gzip、URL编码、普通文本，并给出疑似 AES 密文特征（解码后长度是否 16 对齐等）。分析加密响应体/签名参数时先跑这个确定格式。',
       inputSchema: {
@@ -318,7 +318,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolDetectBodyEncoding,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'analyze_signature',
       description: '分析一段签名/密文参数，识别可能算法：MD5(32hex)、SHA1(40hex)、SHA224(56hex)、SHA256(64hex)、base64、AES 密文特征等。还原接口 sign 参数时先跑这个缩小算法范围。',
       inputSchema: {
@@ -330,7 +330,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAnalyzeSignature,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'replay_request',
       description: '重放一个已抓包的请求（官方 proxyRequest 链路，走本地代理）。可覆盖 method/uri/headers/body 后重发，用于验证签名算法/改参测试。url 必填；未提供其他字段时按 url 发 GET。返回响应状态码、耗时、响应头与响应体(前2000字符)。',
       inputSchema: {
@@ -348,7 +348,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 代理状态 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'get_proxy_status',
       description: '获取代理服务状态与配置（端口、SSL 抓包、代理端口范围等）。',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -356,19 +356,19 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 抓包开关 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'start_capture',
       description: '启动抓包（启动代理服务器）。若需按应用过滤请先设置白名单并开启 VPN。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolStartCapture,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'stop_capture',
       description: '停止抓包（停止代理服务器）。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolStopCapture,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_capture_status',
       description: '获取当前抓包/代理/VPN 运行状态。',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -376,7 +376,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 应用白名单 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_installed_apps',
       description: '列出设备上已安装的应用（名称/包名），用于选择要抓包的应用。',
       inputSchema: {
@@ -391,7 +391,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 设备控制 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'run_device_shell',
       description: '设备控制统一入口（合并 shell/启动App/UI操作）。action 指定操作类型：shell=执行命令(默认,支持root)，launch=启动App，ui_dump=获取UI视图树，tap=点击，swipe=滑动，input=输入文本。返回 exitCode/stdout/stderr。',
       inputSchema: {
@@ -413,13 +413,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolRunDeviceShell,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'take_screenshot',
       description: '截取设备当前屏幕。返回 base64 图片（可直接转存）与文件路径。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolTakeScreenshot,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'sqlite_query',
       description: '查询 App 私有 sqlite 数据库（如 /data/data/<包名>/databases/*.db 的频道/直播源配置）。需要 root。返回查询结果。',
       inputSchema: {
@@ -432,7 +432,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolSqliteQuery,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'list_dir',
       description: '列出设备目录内容（root，可看 /data/data 等私有目录）。',
       inputSchema: {
@@ -444,7 +444,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolListDir,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'write_private_file',
       description: '写文件到设备任意路径（root，可写 /data）。内容按 utf-8 写入。',
       inputSchema: {
@@ -457,7 +457,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolWritePrivateFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'copy_file',
       description: '复制设备文件/目录（root，跨 /data 与 /sdcard 均可）。',
       inputSchema: {
@@ -470,7 +470,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolCopyFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'move_file',
       description: '移动设备文件/目录（root）。',
       inputSchema: {
@@ -483,7 +483,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolMoveFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'delete_file',
       description: '删除设备文件/目录（root）。',
       inputSchema: {
@@ -495,7 +495,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolDeleteFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'pull_file',
       description: '分块拉取设备文件（root）。每次返回一块 base64 数据 + total/hasMore/nextOffset：AI 看到 hasMore=true 就传 offset=nextOffset 拉下一块，循环到 hasMore=false 后本地拼接解码。默认 64KB/块，MCP 返回受限时可传更小 chunkSize。',
       inputSchema: {
@@ -509,7 +509,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolPullFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'read_private_file',
       description: '读取 /data/data/<包名>/ 下的私有文件（db/preferences/xml/缓存等）。需要 root。返回文件内容。',
       inputSchema: {
@@ -521,13 +521,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolReadPrivateFile,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_foreground_activity',
       description: '查看当前前台 Activity（确认 App 停在哪个页面）。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolGetForegroundActivity,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_logcat',
       description: '抓取系统/App 日志。package 过滤包名，lines 行数，clear 是否先清空。用于分析崩溃/协议错误。',
       inputSchema: {
@@ -540,13 +540,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolGetLogcat,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'get_app_whitelist',
       description: '获取当前抓包应用白名单（仅这些应用走代理抓包）。返回白名单开关状态和包名列表。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolGetAppWhitelist,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'set_app_whitelist',
       description: '设置抓包应用白名单（仅指定包名的应用走代理抓包）。设置 appPackages 会自动开启白名单开关；用 enable:false 可关闭（改回抓全部应用）。',
       inputSchema: {
@@ -564,13 +564,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- VPN 模式 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'start_vpn',
       description: '启动本地 VPN 抓包模式（按应用过滤抓包需要 VPN 模式）。首次需系统授权 VPN 连接。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolStartVpn,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'stop_vpn',
       description: '停止 VPN 抓包模式。',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -578,13 +578,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 屏蔽规则 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_block_rules',
       description: '列出当前所有请求屏蔽规则。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListBlockRules,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_block_rule',
       description: '新增请求屏蔽规则（按 URL 匹配，可选屏蔽请求或响应）。',
       inputSchema: {
@@ -598,7 +598,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddBlockRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_block_rule',
       description: '删除指定屏蔽规则。index 从 list_block_rules 获取。',
       inputSchema: {
@@ -612,13 +612,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- Hosts 劫持 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_hosts',
       description: '列出当前所有 Hosts 劫持规则。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListHosts,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_host',
       description: '新增 Hosts 劫持规则（域名指向指定 IP）。',
       inputSchema: {
@@ -632,7 +632,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddHost,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_host',
       description: '删除指定 Hosts 劫持规则。index 从 list_hosts 获取。',
       inputSchema: {
@@ -646,13 +646,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- URL 映射 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_map_rules',
       description: '列出当前所有 URL 映射规则（把请求映射到本地响应或脚本）。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListMapRules,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_map_rule',
       description: '新增 URL 映射规则。type=local 用本地 body/statusCode 响应；type=script 用脚本拦截。',
       inputSchema: {
@@ -669,7 +669,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddMapRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_map_rule',
       description: '删除指定 URL 映射规则。index 从 list_map_rules 获取。',
       inputSchema: {
@@ -683,13 +683,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 弱网模拟 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_weak_network',
       description: '列出当前所有弱网模拟规则。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListWeakNetwork,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_weak_network',
       description: '新增弱网模拟规则（对指定 URL 应用网络档位）。profile 可选 weak/slow/g2/g3/g4/g5/wifi。',
       inputSchema: {
@@ -703,7 +703,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddWeakNetwork,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_weak_network',
       description: '删除指定弱网模拟规则。index 从 list_weak_network 获取。',
       inputSchema: {
@@ -715,7 +715,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolRemoveWeakNetwork,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'set_weak_network_enabled',
       description: '开启/关闭弱网模拟总开关（影响所有弱网规则是否生效）。',
       inputSchema: {
@@ -729,13 +729,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- JS 脚本 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_scripts',
       description: '列出当前所有 JS 拦截脚本。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListScripts,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'create_or_update_script',
       description: '创建或更新 JS 拦截脚本。urls 为匹配 URL 列表（逗号分隔或数组）。传 index 则更新已有脚本。',
       inputSchema: {
@@ -750,7 +750,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolCreateOrUpdateScript,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_script',
       description: '删除指定脚本。index 从 list_scripts 获取。',
       inputSchema: {
@@ -764,13 +764,13 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
     ),
 
     // ---------------- 请求重写 ----------------
-    McpToolDefinition(
+    McpTool(
       name: 'list_rewrite_rules',
       description: '列出当前所有请求重写规则。',
       inputSchema: {'type': 'object', 'properties': {}},
       handler: toolListRewriteRules,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'add_rewrite_rule',
       description: '新增请求重写规则。ruleType: responseReplace=替换响应体, requestReplace=替换请求体, redirect=重定向, responseUpdate=修改响应, requestUpdate=修改请求。body/statusCode/headers/redirectUrl 按需填。',
       inputSchema: {
@@ -792,7 +792,7 @@ Future<List<McpToolDefinition>> buildMcpTools() async {
       },
       handler: toolAddRewriteRule,
     ),
-    McpToolDefinition(
+    McpTool(
       name: 'remove_rewrite_rule',
       description: '删除指定重写规则。index 从 list_rewrite_rules 获取。',
       inputSchema: {

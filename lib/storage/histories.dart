@@ -129,24 +129,65 @@ class HistoryStorage {
   Future<void> removeHistory(int index) async {
     var history = _histories.removeAt(index);
     logger.i('删除历史记录 $history');
+    await _deleteHistoryFile(history);
+    await refresh();
+  }
+
+  /// 按 stableId 批量删除历史记录，返回实际删除条数。
+  ///
+  /// 列表只触发一次 onBatchRemove；单个文件删除失败不中断整批，最后统一刷新 histories.json。
+  /// 调用方须在弹确认框等异步操作前用 stableId 锁定目标，删除导致的索引漂移不会影响结果。
+  Future<int> removeHistories(Set<int> stableIds) async {
+    if (stableIds.isEmpty) {
+      return 0;
+    }
+    final targets = pickHistoriesByIds(_histories.source, stableIds);
+    if (targets.isEmpty) {
+      return 0;
+    }
+    final targetSet = targets.toSet();
+    _histories.removeWhere(targetSet.contains);
+    for (final history in targets) {
+      logger.i('删除历史记录 $history');
+      await _deleteHistoryFile(history);
+    }
+    await refresh();
+    return targets.length;
+  }
+
+  /// 容错删除历史文件：文件已不存在视为成功，其他异常记录日志后跳过，不中断批量流程。
+  Future<void> _deleteHistoryFile(HistoryItem history) async {
     final homePath = await _homePath();
     var file = File('$homePath${Platform.pathSeparator}${Files.getName(history.path)}');
-    file.delete();
-    await refresh();
+    if (!await file.exists()) {
+      return;
+    }
+    try {
+      await file.delete();
+    } catch (e) {
+      logger.e('删除历史文件失败 ${history.path}', error: e);
+    }
   }
 
   //获取请求列表
   Future<List<HttpRequest>> getRequests(HistoryItem history) async {
-    if (history.requests == null) {
-      final homePath = await _homePath();
-      String path = '$homePath${Platform.pathSeparator}${Files.getName(history.path)}';
-      var file = File(path);
-      history.requests = await Har.readFile(file);
-      history.requestLength = history.requests!.length;
-      file.length().then((size) => history.fileSize = size);
-    }
+    history.requests ??= await readRequests(history);
 
     return history.requests!;
+  }
+
+  /// 从历史文件读取请求列表，不写入 [HistoryItem.requests] 永久缓存。
+  ///
+  /// 供 MCP 等按需分析的调用方使用：返回的列表只由调用方做有界缓存，
+  /// 淘汰后即可被回收，避免大历史会话长期常驻内存。同时刷新数量/大小元数据。
+  Future<List<HttpRequest>> readRequests(HistoryItem history) async {
+    final homePath = await _homePath();
+    String path = '$homePath${Platform.pathSeparator}${Files.getName(history.path)}';
+    var file = File(path);
+    var requests = await Har.readFile(file);
+    history.requestLength = requests.length;
+    file.length().then((size) => history.fileSize = size);
+    return requests;
   }
 
   ///刷新requests
@@ -352,6 +393,18 @@ class HistoryItem {
   HistoryItem(this.name, this.path, this.requestLength, this.fileSize, {DateTime? createTime})
       : createTime = createTime ?? DateTime.now();
 
+  /// 稳定会话 id：历史文件名里的时间戳（{epochMs}.txt）。
+  ///
+  /// 不随列表增删改变，可作为 MCP history_id；删除中间某条历史后旧 id 也不会
+  /// 错位指向别的会话。极旧/异常命名解析不出时退化为路径 hash（同进程内稳定）。
+  int get stableId {
+    var fileName = Files.getName(path);
+    if (fileName.endsWith('.txt')) {
+      fileName = fileName.substring(0, fileName.length - '.txt'.length);
+    }
+    return int.tryParse(fileName) ?? path.hashCode;
+  }
+
   //json反序列化
   factory HistoryItem.formJson(Map<String, dynamic> map) {
     return HistoryItem(map['name'], map['path'], map['requestLength'], map['fileSize'],
@@ -387,4 +440,15 @@ class HistoryItem {
   String toString() {
     return "$path $requestLength $fileSize";
   }
+}
+
+/// 按 stableId 从列表中挑出对应的历史记录，保持入参列表的顺序。
+///
+/// 纯函数、无 I/O，供批量删除和测试使用。删除等异步操作会让索引漂移，
+/// 调用方应在弹确认框前就用 stableId 锁定目标，而不是持有 index。
+List<HistoryItem> pickHistoriesByIds(Iterable<HistoryItem> items, Set<int> stableIds) {
+  if (stableIds.isEmpty) {
+    return const <HistoryItem>[];
+  }
+  return items.where((item) => stableIds.contains(item.stableId)).toList();
 }

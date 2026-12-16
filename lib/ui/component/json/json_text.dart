@@ -19,7 +19,9 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:proxypin/network/util/logger.dart';
 import 'package:proxypin/ui/component/json/theme.dart';
+import 'package:proxypin/ui/component/search/active_viewer_scope.dart';
 import 'package:proxypin/ui/component/search/search_controller.dart';
+import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/utils/font.dart';
 import 'package:scrollable_positioned_list_nic/scrollable_positioned_list_nic.dart';
 
@@ -31,6 +33,7 @@ class JsonText extends StatefulWidget {
   final String indent;
   final ScrollController? scrollController;
   final SearchTextController? searchController;
+  final EditableTextContextMenuBuilder? contextMenuBuilder;
 
   const JsonText({
     super.key,
@@ -39,6 +42,7 @@ class JsonText extends StatefulWidget {
     required this.colorTheme,
     this.scrollController,
     this.searchController,
+    this.contextMenuBuilder,
   });
 
   @override
@@ -49,6 +53,7 @@ class _JsonTextState extends State<JsonText> {
   ScrollController? trackingScrollController;
   SearchTextController? searchController;
   final ItemScrollController itemScrollController = ItemScrollController();
+  String _selectedText = '';
 
   @override
   void initState() {
@@ -81,36 +86,42 @@ class _JsonTextState extends State<JsonText> {
     var textList = jsonParser.getJsonTree();
     List<List<TextSpan>>? chunks;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      searchController?.updateMatchCount(jsonParser.searchMatchTotal);
-      // 自动滚动到当前高亮项
-      scrollToMatch(jsonParser, chunks);
-    });
+    // 懒保活下隐藏查看器不回写共享搜索计数，也不做匹配项自动滚动。
+    if (ActiveViewerScope.isActive(context)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        searchController?.updateMatchCount(jsonParser.searchMatchTotal);
+        // 自动滚动到当前高亮项
+        scrollToMatch(jsonParser, chunks);
+      });
+    }
 
     if (textList.length < 1000) {
-      return SelectableText.rich(TextSpan(children: textList), showCursor: true);
+      return SelectableText.rich(TextSpan(children: textList),
+          showCursor: true, contextMenuBuilder: widget.contextMenuBuilder);
     } else {
       chunks = chunks ?? splitTextSpans(textList, 500);
       return SizedBox(
           width: double.infinity,
           height: MediaQuery.of(context).size.height - 200,
           child: SelectionArea(
+              onSelectionChanged: (content) => _selectedText = content?.plainText ?? '',
+              contextMenuBuilder: (context, state) => selectableRegionContextMenu(context, state, _selectedText),
               child: ScrollablePositionedList.builder(
-            physics: Platforms.isDesktop() ? null : const BouncingScrollPhysics(),
-            scrollController: Platforms.isDesktop() ? null : trackingScroll(),
-            itemCount: chunks.length,
-            minCacheExtent: 1500,
-            itemScrollController: itemScrollController,
-            itemBuilder: (BuildContext context, int index) {
-              return Text.rich(
-                TextSpan(children: chunks![index]),
-                textHeightBehavior:
-                    const TextHeightBehavior(applyHeightToFirstAscent: false, applyHeightToLastDescent: false),
-                strutStyle: const StrutStyle(forceStrutHeight: true, height: 1.393),
-                style: TextStyle(fontFamily: fonts.regular),
-              );
-            },
-          )));
+                physics: Platforms.isDesktop() ? null : const BouncingScrollPhysics(),
+                scrollController: Platforms.isDesktop() ? null : trackingScroll(),
+                itemCount: chunks.length,
+                minCacheExtent: 1500,
+                itemScrollController: itemScrollController,
+                itemBuilder: (BuildContext context, int index) {
+                  return Text.rich(
+                    TextSpan(children: chunks![index]),
+                    textHeightBehavior:
+                        const TextHeightBehavior(applyHeightToFirstAscent: false, applyHeightToLastDescent: false),
+                    strutStyle: const StrutStyle(forceStrutHeight: true, height: 1.393),
+                    style: TextStyle(fontFamily: fonts.regular),
+                  );
+                },
+              )));
     }
   }
 

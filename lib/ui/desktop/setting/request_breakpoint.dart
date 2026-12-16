@@ -48,12 +48,12 @@ class _RequestBreakpointPageState extends State<RequestBreakpointPage> {
   }
 
   Future<void> _import() async {
-    FilePickerResult? result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['json']);
-    final path = result?.files.single.path;
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json']);
+    final path = file?.path;
     if (path == null) return;
-    File file = File(path);
+    File filePath = File(path);
     try {
-      String content = await file.readAsString();
+      String content = await filePath.readAsString();
       List<dynamic> list = jsonDecode(content);
       var rules = list.map((e) => RequestBreakpointRule.fromJson(e)).toList();
       for (var rule in rules) {
@@ -74,7 +74,7 @@ class _RequestBreakpointPageState extends State<RequestBreakpointPage> {
     if (exportRules.isEmpty) return;
 
     var json = exportRules.map((e) => e.toJson()).toList();
-    String? outputFile = await FilePicker.saveFile(fileName: 'request_breakpoint_rules.json', bytes: utf8.encode(jsonEncode(json)));
+    final outputFile = await FilePicker.saveFile(fileName: 'request_breakpoint_rules.json', bytes: utf8.encode(jsonEncode(json)));
     if (outputFile == null) return;
     try {
       if (mounted) CustomToast.success(localizations.exportSuccess).show(context);
@@ -98,7 +98,11 @@ class _RequestBreakpointPageState extends State<RequestBreakpointPage> {
   }
 
   bool onKeyEvent(KeyEvent event) {
-    if (HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.escape) && Navigator.canPop(context)) {
+    if (!mounted || event is! KeyDownEvent) {
+      return false;
+    }
+
+    if (event.logicalKey == LogicalKeyboardKey.escape && Navigator.canPop(context)) {
       Navigator.maybePop(context);
       return true;
     }

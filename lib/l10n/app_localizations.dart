@@ -80,17 +80,14 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
     delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
+    ...GlobalMaterialLocalizations.delegates,
   ];
 
   /// A list of this localizations delegate's supported locales.
@@ -103,13 +100,13 @@ abstract class AppLocalizations {
     Locale('th'),
     Locale('vi'),
     Locale('zh'),
-    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')
+    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
   ];
 
   /// No description provided for @breakpoint.
   ///
   /// In en, this message translates to:
-  /// **'Breakpoint'**
+  /// **'Breakpoints'**
   String get breakpoint;
 
   /// No description provided for @breakpointRule.
@@ -129,6 +126,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Requests'**
   String get requests;
+
+  /// No description provided for @navRequests.
+  ///
+  /// In en, this message translates to:
+  /// **'Requests'**
+  String get navRequests;
 
   /// No description provided for @favorites.
   ///
@@ -154,6 +157,12 @@ abstract class AppLocalizations {
   /// **'Preferences'**
   String get preference;
 
+  /// No description provided for @preferenceShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferences'**
+  String get preferenceShort;
+
   /// No description provided for @feedback.
   ///
   /// In en, this message translates to:
@@ -175,7 +184,7 @@ abstract class AppLocalizations {
   /// No description provided for @script.
   ///
   /// In en, this message translates to:
-  /// **'Script'**
+  /// **'Scripts'**
   String get script;
 
   /// No description provided for @share.
@@ -214,12 +223,6 @@ abstract class AppLocalizations {
   /// **'Password'**
   String get password;
 
-  /// No description provided for @proxySetting.
-  ///
-  /// In en, this message translates to:
-  /// **'Proxy Setting'**
-  String get proxySetting;
-
   /// No description provided for @setAs.
   ///
   /// In en, this message translates to:
@@ -253,7 +256,7 @@ abstract class AppLocalizations {
   /// No description provided for @config.
   ///
   /// In en, this message translates to:
-  /// **'Configuration'**
+  /// **'Config'**
   String get config;
 
   /// No description provided for @version.
@@ -351,6 +354,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dark'**
   String get themeDark;
+
+  /// No description provided for @amoledBlack.
+  ///
+  /// In en, this message translates to:
+  /// **'AMOLED Black'**
+  String get amoledBlack;
 
   /// No description provided for @language.
   ///
@@ -634,6 +643,42 @@ abstract class AppLocalizations {
   /// **'Request Method'**
   String get requestMethod;
 
+  /// No description provided for @protocol.
+  ///
+  /// In en, this message translates to:
+  /// **'Protocol'**
+  String get protocol;
+
+  /// No description provided for @size.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get size;
+
+  /// No description provided for @remoteAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Address'**
+  String get remoteAddress;
+
+  /// No description provided for @requestTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Request Time'**
+  String get requestTime;
+
+  /// No description provided for @app.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get app;
+
+  /// No description provided for @requestUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Request URL'**
+  String get requestUrl;
+
   /// No description provided for @param.
   ///
   /// In en, this message translates to:
@@ -700,6 +745,24 @@ abstract class AppLocalizations {
   /// **'Edit'**
   String get edit;
 
+  /// No description provided for @moveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move Up'**
+  String get moveUp;
+
+  /// No description provided for @moveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move Down'**
+  String get moveDown;
+
+  /// No description provided for @dragSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to Sort'**
+  String get dragSort;
+
   /// No description provided for @disabled.
   ///
   /// In en, this message translates to:
@@ -741,12 +804,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Replace'**
   String get replace;
-
-  /// No description provided for @clickEdit.
-  ///
-  /// In en, this message translates to:
-  /// **'Click Edit'**
-  String get clickEdit;
 
   /// No description provided for @refresh.
   ///
@@ -987,6 +1044,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Select'**
   String get select;
+
+  /// No description provided for @selectAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select All'**
+  String get selectAll;
+
+  /// No description provided for @selectedItems.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} selected'**
+  String selectedItems(int count);
 
   /// No description provided for @copy.
   ///
@@ -1282,6 +1351,30 @@ abstract class AppLocalizations {
   /// **'Request Body'**
   String get requestBody;
 
+  /// No description provided for @queryParams.
+  ///
+  /// In en, this message translates to:
+  /// **'Query Params'**
+  String get queryParams;
+
+  /// No description provided for @path.
+  ///
+  /// In en, this message translates to:
+  /// **'Path'**
+  String get path;
+
+  /// No description provided for @requestCookies.
+  ///
+  /// In en, this message translates to:
+  /// **'Request Cookies'**
+  String get requestCookies;
+
+  /// No description provided for @responseCookies.
+  ///
+  /// In en, this message translates to:
+  /// **'Response Cookies'**
+  String get responseCookies;
+
   /// No description provided for @responseBody.
   ///
   /// In en, this message translates to:
@@ -1372,17 +1465,59 @@ abstract class AppLocalizations {
   /// **'Import Root Certificate(.p12)'**
   String get importCaP12;
 
+  /// No description provided for @clientCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Client Certificate (mTLS)'**
+  String get clientCertificate;
+
+  /// No description provided for @legacyCaChainAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto (client matching)'**
+  String get legacyCaChainAuto;
+
+  /// No description provided for @legacyCaChainAutoShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get legacyCaChainAutoShort;
+
+  /// No description provided for @legacyCaChainOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get legacyCaChainOff;
+
+  /// No description provided for @legacyCaChainTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing chain'**
+  String get legacyCaChainTitle;
+
+  /// No description provided for @importClientCert.
+  ///
+  /// In en, this message translates to:
+  /// **'Import Client Certificate(.p12)'**
+  String get importClientCert;
+
+  /// No description provided for @expires.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires'**
+  String get expires;
+
+  /// No description provided for @expired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get expired;
+
   /// No description provided for @trustCa.
   ///
   /// In en, this message translates to:
   /// **'Trust Certificate'**
   String get trustCa;
-
-  /// No description provided for @profileDownload.
-  ///
-  /// In en, this message translates to:
-  /// **'Profile Download'**
-  String get profileDownload;
 
   /// No description provided for @exportCA.
   ///
@@ -1588,12 +1723,6 @@ abstract class AppLocalizations {
   /// **'Connect'**
   String get connect;
 
-  /// No description provided for @reconnect.
-  ///
-  /// In en, this message translates to:
-  /// **'Reconnect'**
-  String get reconnect;
-
   /// No description provided for @remoteConnected.
   ///
   /// In en, this message translates to:
@@ -1611,12 +1740,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connect successful'**
   String get connectSuccess;
-
-  /// No description provided for @connectedRemote.
-  ///
-  /// In en, this message translates to:
-  /// **'Connected to remote'**
-  String get connectedRemote;
 
   /// No description provided for @connected.
   ///
@@ -1750,6 +1873,18 @@ abstract class AppLocalizations {
   /// **'Show a confirmation dialog before clearing captured records'**
   String get clearConfirmSubtitle;
 
+  /// No description provided for @rememberSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember last search'**
+  String get rememberSearch;
+
+  /// No description provided for @rememberSearchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore and apply the last search on startup'**
+  String get rememberSearchSubtitle;
+
   /// No description provided for @unlimited.
   ///
   /// In en, this message translates to:
@@ -1807,7 +1942,7 @@ abstract class AppLocalizations {
   /// No description provided for @proxyIgnoreDomain.
   ///
   /// In en, this message translates to:
-  /// **'Proxy ignores domain'**
+  /// **'Proxy Bypass'**
   String get proxyIgnoreDomain;
 
   /// No description provided for @domainWhitelistDescribe.
@@ -1863,18 +1998,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Material 3 is the latest version of Google’s open-source design system'**
   String get material3;
-
-  /// No description provided for @iosVpnBackgroundAudio.
-  ///
-  /// In en, this message translates to:
-  /// **'After turning on packet capture, exit to the background. In order to maintain the main UI thread for network communication, a silent audio playback will be enabled to keep the main thread running. Otherwise, it will only run in the background for 30 seconds. Do you agree to play audio in the background after turning on packet capture?'**
-  String get iosVpnBackgroundAudio;
-
-  /// No description provided for @markRead.
-  ///
-  /// In en, this message translates to:
-  /// **'Mark as read'**
-  String get markRead;
 
   /// No description provided for @autoRead.
   ///
@@ -1948,6 +2071,12 @@ abstract class AppLocalizations {
   /// **'CA Hash Name'**
   String get certHashName;
 
+  /// No description provided for @certHashShort.
+  ///
+  /// In en, this message translates to:
+  /// **'CA Hash'**
+  String get certHashShort;
+
   /// No description provided for @regExp.
   ///
   /// In en, this message translates to:
@@ -1965,18 +2094,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'QR Code'**
   String get qrCode;
-
-  /// No description provided for @jsonViewer.
-  ///
-  /// In en, this message translates to:
-  /// **'JSON Viewer'**
-  String get jsonViewer;
-
-  /// No description provided for @xmlViewer.
-  ///
-  /// In en, this message translates to:
-  /// **'XML Viewer'**
-  String get xmlViewer;
 
   /// No description provided for @textDiff.
   ///
@@ -2284,6 +2401,18 @@ abstract class AppLocalizations {
   /// **'AFDIAN'**
   String get sponsorAfdian;
 
+  /// No description provided for @meshPinSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Private mesh networking and remote desktop across your devices'**
+  String get meshPinSubtitle;
+
+  /// No description provided for @privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy'**
+  String get privacy;
+
   /// No description provided for @privacyPolicy.
   ///
   /// In en, this message translates to:
@@ -2404,6 +2533,12 @@ abstract class AppLocalizations {
   /// **'Reference variables as %s in rules, or read/write via context.env in scripts.'**
   String get envUsageHint;
 
+  /// No description provided for @envInsertBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Insert built-in variable'**
+  String get envInsertBuiltIn;
+
   /// No description provided for @weakNetwork.
   ///
   /// In en, this message translates to:
@@ -2469,6 +2604,444 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'URL Rules'**
   String get weakNetworkRules;
+
+  /// No description provided for @mcpService.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP Server'**
+  String get mcpService;
+
+  /// No description provided for @mcpServiceDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts a local HTTP server for Model Context Protocol (MCP) communication with AI tools such as Claude.'**
+  String get mcpServiceDescribe;
+
+  /// No description provided for @mcpEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable MCP Server'**
+  String get mcpEnable;
+
+  /// No description provided for @mcpPort.
+  ///
+  /// In en, this message translates to:
+  /// **'Port'**
+  String get mcpPort;
+
+  /// No description provided for @mcpConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP Configuration'**
+  String get mcpConfig;
+
+  /// No description provided for @mcpRedact.
+  ///
+  /// In en, this message translates to:
+  /// **'Redact sensitive data before sending to AI'**
+  String get mcpRedact;
+
+  /// No description provided for @mcpRedactDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically redact sensitive information before it is sent to AI tools.'**
+  String get mcpRedactDescribe;
+
+  /// No description provided for @mcpHintRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Run this command in Terminal to add ProxyPin MCP to {client}.'**
+  String mcpHintRun(String client);
+
+  /// No description provided for @mcpAboutTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'About MCP Integration'**
+  String get mcpAboutTitle;
+
+  /// No description provided for @mcpAboutText.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP (Model Context Protocol) lets AI assistants like Claude interact with ProxyPin. AI can read captured HTTP traffic, create debugging rules (Map Local, Map Remote, Breakpoints), and help analyze network issues.'**
+  String get mcpAboutText;
+
+  /// No description provided for @mcpLearnMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Learn more about MCP'**
+  String get mcpLearnMore;
+
+  /// No description provided for @mcpEndpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP Endpoint'**
+  String get mcpEndpoint;
+
+  /// No description provided for @mcpListenAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Listen address'**
+  String get mcpListenAddress;
+
+  /// No description provided for @mcpListenAddressDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'127.0.0.1 allows only clients on this device; 0.0.0.0 allows clients on this device and the local network.'**
+  String get mcpListenAddressDescribe;
+
+  /// No description provided for @mcpPortInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid port between 1024 and 65535'**
+  String get mcpPortInvalid;
+
+  /// No description provided for @mcpAccessToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Access Token'**
+  String get mcpAccessToken;
+
+  /// No description provided for @mcpAuthEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Require access token'**
+  String get mcpAuthEnabled;
+
+  /// No description provided for @mcpAuthEnabledDescribe.
+  ///
+  /// In en, this message translates to:
+  /// **'When disabled, clients can connect without credentials. Disable only on a trusted device or network.'**
+  String get mcpAuthEnabledDescribe;
+
+  /// No description provided for @mcpLanGuide.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this phone and your computer on the same Wi-Fi, then run one of the commands below in your computer\'s terminal, or paste the configuration into your AI client\'s MCP settings.'**
+  String get mcpLanGuide;
+
+  /// No description provided for @mcpLanTokenNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The token authorizes full access to the MCP tools. Tap the refresh button next to the token to revoke it and issue a new one.'**
+  String get mcpLanTokenNote;
+
+  /// No description provided for @mcpOtherClients.
+  ///
+  /// In en, this message translates to:
+  /// **'Other AI clients'**
+  String get mcpOtherClients;
+
+  /// No description provided for @mcpOtherClientsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Universal Streamable HTTP config for Cursor, Cline, Gemini CLI, Cherry Studio, VS Code Copilot and other MCP clients. Paste the URL and Bearer token, or the full JSON, into the client\'s MCP settings.'**
+  String get mcpOtherClientsHint;
+
+  /// No description provided for @mcpOneClick.
+  ///
+  /// In en, this message translates to:
+  /// **'One-click setup on your computer'**
+  String get mcpOneClick;
+
+  /// No description provided for @mcpOneClickHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the matching command and run it on the computer: Terminal for macOS/Linux, PowerShell for Windows. It auto-detects installed AI clients (Claude Code, Codex, Cursor, Gemini CLI) and configures them over Wi-Fi.'**
+  String get mcpOneClickHint;
+
+  /// No description provided for @mcpRegenerateToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset token'**
+  String get mcpRegenerateToken;
+
+  /// No description provided for @statusRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get statusRunning;
+
+  /// No description provided for @statusStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get statusStopped;
+
+  /// No description provided for @mcpHintTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy and run in your terminal.'**
+  String get mcpHintTerminal;
+
+  /// No description provided for @mcpHintJson.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste into your client\'s MCP settings.'**
+  String get mcpHintJson;
+
+  /// No description provided for @mcpHintCopilot.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste into VS Code settings.json → mcp.servers.'**
+  String get mcpHintCopilot;
+
+  /// No description provided for @mcpHintLingma.
+  ///
+  /// In en, this message translates to:
+  /// **'Tongyi Lingma IDE → Profile → Settings → MCP Service → Add manually (HTTP/URL type).'**
+  String get mcpHintLingma;
+
+  /// No description provided for @mcpHintCherry.
+  ///
+  /// In en, this message translates to:
+  /// **'Cherry Studio → Settings → MCP Servers → Add.'**
+  String get mcpHintCherry;
+
+  /// No description provided for @mcpHintDoubao.
+  ///
+  /// In en, this message translates to:
+  /// **'MarsCode IDE → Settings → MCP → Add (HTTP/URL type).'**
+  String get mcpHintDoubao;
+
+  /// No description provided for @mcpSetup.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto setup'**
+  String get mcpSetup;
+
+  /// No description provided for @mcpStartChat.
+  ///
+  /// In en, this message translates to:
+  /// **'Start chat'**
+  String get mcpStartChat;
+
+  /// No description provided for @mcpSetupDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Configured. Restart your AI client to apply.'**
+  String get mcpSetupDone;
+
+  /// No description provided for @mcpSetupFail.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup failed: '**
+  String get mcpSetupFail;
+
+  /// No description provided for @mcpCliMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'CLI {cli} not found on PATH. Use \"Run in terminal\" instead.'**
+  String mcpCliMissing(Object cli);
+
+  /// No description provided for @mcpUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This client does not support auto setup, configure it manually.'**
+  String get mcpUnsupported;
+
+  /// No description provided for @mcpStartFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'MCP service failed to start'**
+  String get mcpStartFailed;
+
+  /// No description provided for @replayTasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Replay Tasks'**
+  String get replayTasks;
+
+  /// No description provided for @clearFinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear finished'**
+  String get clearFinished;
+
+  /// No description provided for @statusWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get statusWaiting;
+
+  /// No description provided for @statusCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get statusCancelled;
+
+  /// No description provided for @statusPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get statusPaused;
+
+  /// No description provided for @pause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get pause;
+
+  /// No description provided for @resume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get resume;
+
+  /// No description provided for @overview.
+  ///
+  /// In en, this message translates to:
+  /// **'Overview'**
+  String get overview;
+
+  /// No description provided for @network.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get network;
+
+  /// No description provided for @trafficControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic Control'**
+  String get trafficControl;
+
+  /// No description provided for @rulesPageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Click a row to open its window'**
+  String get rulesPageHint;
+
+  /// No description provided for @notEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enabled'**
+  String get notEnabled;
+
+  /// No description provided for @statusEnabledRules.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled · {count} rules'**
+  String statusEnabledRules(int count);
+
+  /// No description provided for @statusEnabledScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled · {count} scripts'**
+  String statusEnabledScripts(int count);
+
+  /// No description provided for @rulesCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} rules'**
+  String rulesCount(int count);
+
+  /// No description provided for @scriptsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} scripts'**
+  String scriptsCount(int count);
+
+  /// No description provided for @requestBlockDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Block matching requests, disconnect or return an error'**
+  String get requestBlockDesc;
+
+  /// No description provided for @requestRewriteDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Rewrite request/response line, headers and body by rule'**
+  String get requestRewriteDesc;
+
+  /// No description provided for @requestMapDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Map requests to a local file or a remote URL'**
+  String get requestMapDesc;
+
+  /// No description provided for @requestCryptoDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypt or decrypt request and response bodies'**
+  String get requestCryptoDesc;
+
+  /// No description provided for @scriptDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Handle requests and responses with JavaScript'**
+  String get scriptDesc;
+
+  /// No description provided for @breakpointDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Intercept requests/responses, modify, then resume'**
+  String get breakpointDesc;
+
+  /// No description provided for @allFunctions.
+  ///
+  /// In en, this message translates to:
+  /// **'All functions'**
+  String get allFunctions;
+
+  /// No description provided for @customizeToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize toolbar'**
+  String get customizeToolbar;
+
+  /// No description provided for @restoreDefaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get restoreDefaults;
+
+  /// No description provided for @pinnedDragSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned (drag to reorder)'**
+  String get pinnedDragSort;
+
+  /// No description provided for @pinToolsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'All tools (tap + to pin to toolbar)'**
+  String get pinToolsHint;
+
+  /// No description provided for @image.
+  ///
+  /// In en, this message translates to:
+  /// **'Image'**
+  String get image;
+
+  /// No description provided for @filtered.
+  ///
+  /// In en, this message translates to:
+  /// **'Filtered'**
+  String get filtered;
+
+  /// No description provided for @timeFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Time Format'**
+  String get timeFormat;
+
+  /// No description provided for @timeFormatSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Request timestamp display (12h / 24h)'**
+  String get timeFormatSubtitle;
+
+  /// No description provided for @timeFormat24.
+  ///
+  /// In en, this message translates to:
+  /// **'24h'**
+  String get timeFormat24;
+
+  /// No description provided for @timeFormat12.
+  ///
+  /// In en, this message translates to:
+  /// **'12h'**
+  String get timeFormat12;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
@@ -2493,9 +3066,9 @@ Future<AppLocalizations> lookupAppLocalizations(Locale locale) {
       {
         switch (locale.scriptCode) {
           case 'Hant':
-            return app_localizations_zh
-                .loadLibrary()
-                .then((dynamic _) => app_localizations_zh.AppLocalizationsZhHant());
+            return app_localizations_zh.loadLibrary().then(
+              (dynamic _) => app_localizations_zh.AppLocalizationsZhHant(),
+            );
         }
         break;
       }
@@ -2531,8 +3104,10 @@ Future<AppLocalizations> lookupAppLocalizations(Locale locale) {
       return app_localizations_zh.loadLibrary().then((dynamic _) => app_localizations_zh.AppLocalizationsZh());
   }
 
-  throw FlutterError('AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
-      'an issue with the localizations generation tool. Please file an issue '
-      'on GitHub with a reproducible sample app and the gen-l10n configuration '
-      'that was used.');
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
 }

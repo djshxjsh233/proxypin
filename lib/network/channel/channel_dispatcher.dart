@@ -6,6 +6,8 @@ import 'package:proxypin/native/process_info.dart';
 import 'package:proxypin/network/channel/channel.dart';
 import 'package:proxypin/network/channel/channel_context.dart';
 import 'package:proxypin/network/handle/relay_handle.dart';
+import 'package:proxypin/network/http/h2/frame.dart';
+import 'package:proxypin/network/mqtt/mqtt_relay_handler.dart';
 import 'package:proxypin/network/channel/host_port.dart';
 import 'package:proxypin/network/handle/websocket_handle.dart';
 import 'package:proxypin/network/http/codec.dart';
@@ -26,6 +28,12 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
 
   final ByteBuf buffer = ByteBuf();
 
+  // TLS close_notify 不会单独触发 Dart SecureSocket 的 onDone。总超时只作为
+  // 有界等待的兜底；它不是空闲超时，后续数据不会延长截止时间。
+  static const Duration closeDelimitedResponseTimeout = Duration(seconds: 30);
+  Timer? _closeDelimitedTimer;
+  bool _finishingCloseDelimitedBody = false;
+
   //h2 stream dependency Sequential exec
   SequentialTaskQueue taskQueue = SequentialTaskQueue();
 
@@ -35,6 +43,8 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
   final Set<Completer<void>> _pendingReads = {};
 
   void handle(Decoder decoder, Encoder encoder, ChannelHandler handler) {
+    _closeDelimitedTimer?.cancel();
+    _closeDelimitedTimer = null;
     this.encoder = encoder;
     this.decoder = decoder;
     this.handler = handler;
@@ -110,9 +120,15 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
       Channel? remoteChannel = channelContext.getAttribute(channel.id);
 
       //大body 不解析直接转发
-      if (buffer.length > Codec.maxBodyLength && handler is! RelayHandler && remoteChannel != null) {
+      if (buffer.length > Codec.maxBodyLength && handler is! RelayHandler && handler is! MqttRelayHandler && remoteChannel != null) {
         logger.w("[$channel] forward large body");
         relay(channelContext, channel, remoteChannel);
+        return;
+      }
+
+      if (_finishingCloseDelimitedBody) {
+        logger.w("[$channel] drop data received while finalizing timed out close-delimited response");
+        buffer.clear();
         return;
       }
 
@@ -124,13 +140,28 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
         return;
       }
 
+      if (decoder is CloseDelimitedBodyFinalizer) {
+        _armCloseDelimitedTimeout(channelContext, channel);
+      }
+
       if (decodeResult.forward != null) {
         buffer.clearRead();
 
         if (remoteChannel != null) {
-          await remoteChannel.writeBytes(decodeResult.forward!);
+          var forwardBytes = decodeResult.forward!;
+          // h2 -> h1 协议转换：客户端原始 h2 帧只透传 DATA 载荷给 h1 上游，
+          // 连接前言/SETTINGS/PING/WINDOW_UPDATE 等控制帧没有 h1 对应物，剥离丢弃。
+          if (identical(channel, channelContext.clientChannel) && channelContext.isHttp2Translation) {
+            forwardBytes = channelContext.h2ToH1FrameStripper.strip(forwardBytes);
+          }
+          if (forwardBytes.isNotEmpty) {
+            await remoteChannel.writeBytes(forwardBytes);
+          }
+        } else if (channelContext.isHttp2PriorKnowledge && identical(channel, channelContext.clientChannel)) {
+          channelContext.bufferHttp2Frames(decodeResult.forward!);
+          await channelContext.sendInitialHttp2Settings();
         } else {
-          logger.w("[$channel] forward remoteChannel is null");
+          logger.d("[$channel] forward remoteChannel is null");
         }
 
         if (decodeResult.data == null) {
@@ -146,27 +177,26 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
       buffer.clearRead();
 
       var data = decodeResult.data;
-      if (data is HttpMessage) {
-        data.packageSize ??= length;
-        data.remoteHost = channel.remoteSocketAddress.host;
-        data.remotePort = channel.remoteSocketAddress.port;
-      }
+      _fillMessageMeta(channelContext, channel, data, length);
 
       if (data is HttpRequest) {
-        channelContext.currentRequest = data;
-        data.hostAndPort ??= channelContext.host ?? getHostAndPort(data, ssl: channel.isSsl);
-        if (data.headers.host != null && data.headers.host?.contains(":") == false) {
-          data.hostAndPort?.host = data.headers.host!;
+        if (data.protocolVersion == 'HTTP/2') {
+          final request = data;
+          final sent = channelContext.http2Requests.submit(request.streamId!, () async {
+            await prepareRequest(channelContext, channel, request);
+            if (channelContext.http2Requests.canForward(request.streamId!)) {
+              await handler.channelRead(channelContext, channel, request);
+            }
+          });
+          final guarded = sent.catchError((Object error, StackTrace trace) {
+            onError(channelContext, channel, error, trace: trace);
+          });
+          // 先排空现有帧，不能等较大流号发送后才去解析较小流号的后续 DATA。
+          if (buffer.isReadable()) await channelRead(channelContext, channel, Uint8List(0));
+          await guarded;
+          return;
         }
-
-        await _fixAndroidVpnPort(channelContext, channel, data);
-
-        data.processInfo ??= await ProcessInfoUtils.getProcessByPort(channel.remoteSocketAddress, data.remoteDomain()!);
-      }
-
-      if (data is HttpResponse) {
-        data.requestId = channelContext.currentRequest?.requestId ?? data.requestId;
-        data.request ??= channelContext.currentRequest;
+        await prepareRequest(channelContext, channel, data);
       }
 
       //websocket协议
@@ -196,12 +226,93 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
         } else {
           await channelRead(channelContext, channel, Uint8List(0));
         }
+      } else if (data is HttpMessage && data.protocolVersion == 'HTTP/2' && buffer.isReadable()) {
+        // 一个TCP读事件可能包含多个完整流；不能依赖下一次socket事件继续解码。
+        await channelRead(channelContext, channel, Uint8List(0));
       }
     } catch (error, trace) {
       onError(channelContext, channel, error, trace: trace);
     } finally {
       _pendingReads.remove(pending);
       if (!pending.isCompleted) pending.complete();
+    }
+  }
+
+  void _armCloseDelimitedTimeout(ChannelContext channelContext, Channel channel) {
+    if (_finishingCloseDelimitedBody) return;
+    final decoder = this.decoder as CloseDelimitedBodyFinalizer;
+    if (!decoder.awaitingCloseDelimitedBody || !identical(channel, channelContext.serverChannel) || !channel.isSsl) {
+      _closeDelimitedTimer?.cancel();
+      _closeDelimitedTimer = null;
+      return;
+    }
+    _closeDelimitedTimer ??= Timer(closeDelimitedResponseTimeout, () {
+      _onCloseDelimitedTimeout(channelContext, channel);
+    });
+  }
+
+  Future<void> _onCloseDelimitedTimeout(ChannelContext channelContext, Channel channel) async {
+    _closeDelimitedTimer = null;
+    if (channelContext.clientChannel?.isClosed == true) {
+      channel.close();
+      return;
+    }
+    if (decoder is! CloseDelimitedBodyFinalizer ||
+        !(decoder as CloseDelimitedBodyFinalizer).awaitingCloseDelimitedBody ||
+        !identical(channel, channelContext.serverChannel)) {
+      return;
+    }
+
+    _finishingCloseDelimitedBody = true;
+    final pending = Completer<void>();
+    _pendingReads.add(pending);
+    logger.w("[$channel] close-delimited response exceeded $closeDelimitedResponseTimeout, "
+        "deliver received body and close upstream");
+    try {
+      await _finishCloseDelimitedBody(channelContext, channel);
+    } finally {
+      _finishingCloseDelimitedBody = false;
+      _pendingReads.remove(pending);
+      pending.complete();
+      channel.close();
+    }
+  }
+
+  Future<void> _finishCloseDelimitedBody(ChannelContext channelContext, Channel channel) async {
+    if (decoder is! CloseDelimitedBodyFinalizer) return;
+    var finalized = (decoder as CloseDelimitedBodyFinalizer).finishCloseDelimitedBody();
+    var data = finalized?.data;
+    if (data is! HttpResponse) return;
+
+    _fillMessageMeta(channelContext, channel, data, buffer.length);
+    buffer.clear();
+    try {
+      await handler.channelRead(channelContext, channel, data);
+    } catch (error, trace) {
+      onError(channelContext, channel, error, trace: trace);
+    }
+  }
+
+  Future<void> prepareRequest(ChannelContext channelContext, Channel channel, HttpRequest data) async {
+    channelContext.currentRequest = data;
+    data.hostAndPort ??= channelContext.host ?? getHostAndPort(data, ssl: channel.isSsl);
+    if (data.headers.host != null && data.headers.host?.contains(":") == false) {
+      data.hostAndPort?.host = data.headers.host!;
+    }
+    await _fixAndroidVpnPort(channelContext, channel, data);
+    data.processInfo ??= await ProcessInfoUtils.getProcessByPort(channel.remoteSocketAddress, data.remoteDomain()!);
+  }
+
+  /// 填充 HTTP 消息的通用元数据：包大小、远端地址，以及响应与请求的关联。
+  /// 正常解码完成路径与 close 定界收尾路径共用，避免两处重复。
+  void _fillMessageMeta(ChannelContext channelContext, Channel channel, Object? data, int length) {
+    if (data is! HttpMessage) return;
+    data.packageSize ??= length;
+    data.remoteHost = channel.remoteSocketAddress.host;
+    data.remotePort = channel.remoteSocketAddress.port;
+    if (data is HttpResponse) {
+      data.request ??= channelContext.currentRequest;
+      data.requestId = data.request?.requestId ?? data.requestId;
     }
   }
 
@@ -217,6 +328,7 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
   Future<void> _fixAndroidVpnPort(ChannelContext channelContext, Channel channel, HttpRequest data) async {
     if (!Platform.isAndroid ||
         channel.isSsl ||
+        data.protocolVersion == 'HTTP/2' ||
         !data.uri.startsWith("/") ||
         data.headers.host?.contains(":") == true ||
         data.hostAndPort == null) {
@@ -230,6 +342,8 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
   }
 
   void onError(ChannelContext channelContext, Channel channel, dynamic error, {StackTrace? trace}) {
+    _closeDelimitedTimer?.cancel();
+    _closeDelimitedTimer = null;
     logger.e(
         "[${channelContext.clientChannel?.id}] channelRead error isSsl:${channel.isSsl} client: ${channelContext.clientChannel?.selectedProtocol} server: ${channelContext.serverChannel?.selectedProtocol} ${String.fromCharCodes(buffer.bytes)}",
         error: error,
@@ -260,15 +374,26 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
   /// SSE 处理 (text/event-stream)
   void onSseHandle(ChannelContext channelContext, Channel channel, HttpResponse response, List<int>? initialBody) {
     Channel remoteChannel = channelContext.getAttribute(channel.id);
-    channelContext.currentRequest?.response = response;
-    response.request ??= channelContext.currentRequest;
+
+    // h2 -> h1 协议转换：响应关联到串行化槽位请求（currentRequest 可能错配），
+    // 响应按 h2 HEADERS（END_STREAM=0）编码，后续事件流由 SseChannelHandler 包成 DATA 帧。
+    final translation = channelContext.isHttp2Translation;
+    final pending = translation ? channelContext.pendingTranslatedRequest : null;
+    final request = pending ?? response.request ?? channelContext.currentRequest;
+    request?.response = response;
+    response.request = request;
+    if (pending != null) {
+      response.streamId = pending.streamId;
+      response.requestId = pending.requestId;
+      response.streamingBody = true; // h2 编码只写 HEADERS，不结束流
+    }
     channelContext.listener?.onResponse(channelContext, response);
 
     remoteChannel.write(channelContext, response);
 
     // Switch to raw streaming: server->client uses SseChannelHandler; client->server just relays
     var rawCodec = RawCodec();
-    channel.dispatcher.channelHandle(rawCodec, SseChannelHandler(remoteChannel, response));
+    channel.dispatcher.channelHandle(rawCodec, SseChannelHandler(remoteChannel, response, wrapHttp2Data: translation));
     remoteChannel.dispatcher.channelHandle(rawCodec, RelayHandler(channel));
 
     // Flush any initial body bytes that were already read alongside the
@@ -294,9 +419,37 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
       }
     }
 
-    // Fallback: generic relay for unsupported body types
-    buffer.add(decodeResult.forward ?? []);
-    relay(channelContext, channel, remoteChannel!);
+    // 没有可转发的对端通道（例如游离的 "200 Connection established" 代理应答），
+    // 无法透传，直接丢弃并关闭连接，避免对 null 强制解包导致崩溃。
+    if (remoteChannel == null) {
+      logger.w("[$channel] not supported parse and remoteChannel is null, close channel");
+      channel.close();
+      return;
+    }
+
+    // h2 -> h1 协议转换下不能把 h1 原始字节透传给 h2 客户端（如 flv、超限的
+    // close 定界响应）：RST 掉对应 stream 并关闭已被污染的上游连接，避免协议错乱。
+    if (decodeResult.data is HttpResponse && channelContext.isHttp2Translation) {
+      var response = decodeResult.data as HttpResponse;
+      logger.w("[$channel] h2->h1 translation cannot relay ${response.headers.contentType}, reset stream");
+      response.request = channelContext.pendingTranslatedRequest ?? response.request ?? channelContext.currentRequest;
+      channelContext.listener?.onResponse(channelContext, response);
+      var streamId = channelContext.pendingTranslatedRequest?.streamId;
+      if (streamId != null) {
+        // RST_STREAM CANCEL(0x8)
+        channelContext.clientChannel?.writeBytes(FrameHeader(4, FrameType.rstStream, 0, streamId).encode()
+          ..addAll([0, 0, 0, 8]));
+      }
+      channelContext.completeTranslatedResponse();
+      channel.close();
+      return;
+    }
+
+    // Fallback: generic relay for unsupported body types.
+    // `forward` is a view into the same buffer (decoder only advanced the
+    // reader index), and `relay` flushes the raw buffer via `.bytes`, so it
+    // must NOT be appended here or the body would be sent twice.
+    relay(channelContext, channel, remoteChannel);
 
     if (decodeResult.data is HttpResponse) {
       var response = decodeResult.data as HttpResponse;
@@ -314,13 +467,34 @@ class ChannelDispatcher extends ChannelHandler<Uint8List> {
 
   @override
   channelInactive(ChannelContext channelContext, Channel channel) async {
+    _closeDelimitedTimer?.cancel();
+    _closeDelimitedTimer = null;
+    if (identical(channel, channelContext.clientChannel)) channelContext.http2Requests.close();
     await taskQueue.waitForAll();
     //等待正在处理中的读事件完成(例如 HTTP/1.1 响应写回客户端), 避免服务端关闭时提前关闭对端连接导致 socket hang up
     while (_pendingReads.isNotEmpty) {
       await Future.wait(_pendingReads.map((c) => c.future).toList());
     }
-    channel.isOpen = false;
+
+    // 上游关闭：冲刷被缓冲的 close 定界响应（无 Content-Length / 无 chunked），
+    // 使其照常进入响应拦截器链，而不是被 raw relay 绕过（issue #956）。
+    if (identical(channel, channelContext.serverChannel) &&
+        decoder is CloseDelimitedBodyFinalizer &&
+        !_finishingCloseDelimitedBody) {
+      await _finishCloseDelimitedBody(channelContext, channel);
+    }
+
+    // 注意：此处不要预先把 channel.isOpen 置为 false。
+    // Dart 的 socket.onDone 只是「对端 FIN 已收到，不会再有数据」的通知，本端 fd 仍处于 CLOSE_WAIT。
+    // 真正释放 fd 需要调用 Socket.close()，而 Channel.close() 在 isClosed（即 !isOpen）时会提前 return。
+    // 若预标记 isOpen=false，handler 里 close 对端的调用会被短路，两端 socket 都永远 CLOSE_WAIT（issue #1014 / #674）。
+    // isOpen 由 Channel.close() 内部、socket.done 完成回调或异常路径负责置位。
     handler.channelInactive(channelContext, channel);
+
+    // 兜底：上层 handler 通常只关闭对端（如 HttpProxyChannelHandler 关 server、
+    // RelayHttpProxyChannelHandler 关 client），本端 socket 自身没人 close，会一直挂在 CLOSE_WAIT。
+    // close() 内部等 isWriting 清空再 _socket.close()；若 handler 已关过本端则提前 return，幂等。
+    channel.close();
   }
 }
 

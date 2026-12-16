@@ -17,7 +17,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:proxypin/l10n/app_localizations.dart';
@@ -33,9 +32,11 @@ import 'package:proxypin/network/channel/channel_context.dart';
 import 'package:proxypin/network/http/http.dart';
 import 'package:proxypin/network/http/websocket.dart';
 import 'package:proxypin/network/http/http_client.dart';
+import 'package:proxypin/mcp/mcp_service.dart';
 import 'package:proxypin/storage/histories.dart';
 import 'package:proxypin/ui/component/memory_cleanup.dart';
 import 'package:proxypin/ui/component/multi_select_controller.dart';
+import 'package:proxypin/ui/component/svg_icon.dart';
 import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/ui/toolbox/toolbox.dart';
 import 'package:proxypin/ui/configuration.dart';
@@ -91,6 +92,8 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
 
   StreamSubscription<HistoryItem>? _remoteHistorySubscription;
 
+  Route<void>? _pictureInPictureRoute;
+
   late ProxyServer proxyServer;
 
   AppLocalizations get localizations => AppLocalizations.of(context)!;
@@ -109,6 +112,7 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
   @override
   void onResponse(ChannelContext channelContext, HttpResponse response) {
     MobileApp.requestStateKey.currentState!.addResponse(channelContext, response);
+    NetworkTabController.current?.updateResponse(response);
   }
 
   @override
@@ -127,9 +131,24 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
     proxyServer = ProxyServer(widget.configuration);
     proxyServer.addListener(this);
     proxyServer.start();
+    // 启动历史记录任务（单例；原由 ConfigPage 触发，配置页移除后在这里保证初始化）
+    HistoryTask.ensureInstance(widget.configuration, MobileApp.container);
     _remoteHistorySubscription = HistoryStorage.onRemoteImported.listen((item) => _openHistoryPage(item));
 
-    if (widget.appConfiguration.upgradeNoticeV30) {
+    // MCP 局域网服务：启用时随抓包一起启动，clear_session 同步清空界面列表
+    McpService.instance.clearUiSession = () async {
+      MobileApp.requestStateKey.currentState?.clean();
+    };
+    if (widget.appConfiguration.mcpEnabled) {
+      McpService.instance.attach(proxyServer, existing: MobileApp.container.source);
+      unawaited(McpService.instance.start(widget.appConfiguration).catchError((e) {
+        // 启动失败（如端口/绑定被拒）时持久化关闭，避免每次启动都重复失败
+        widget.appConfiguration.mcpEnabled = false;
+        widget.appConfiguration.flushConfig();
+      }));
+    }
+
+    if (widget.appConfiguration.upgradeNoticeV42) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         showUpgradeNotice();
       });
@@ -167,7 +186,7 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
   void toRequestsView(HistoryItem item, HistoryStorage storage) {}
 
   void _openHistoryPage(HistoryItem item) {
-    _selectIndex.value = 2;
+    _selectIndex.value = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -185,8 +204,8 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
   int exitTime = 0;
 
   var requestPageNavigatorKey = GlobalKey<NavigatorState>();
-  var toolboxNavigatorKey = GlobalKey<NavigatorState>();
   var configNavigatorKey = GlobalKey<NavigatorState>();
+  var toolboxNavigatorKey = GlobalKey<NavigatorState>();
   var settingNavigatorKey = GlobalKey<NavigatorState>();
 
   @override
@@ -241,47 +260,55 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
         },
         child: ValueListenableBuilder<int>(
             valueListenable: _selectIndex,
-            builder: (context, index, child) => Scaffold(
-                body: IndexedStack(index: index, children: navigationView),
-                bottomNavigationBar: widget.appConfiguration.bottomNavigation
-                    ? Container(
-                        constraints: const BoxConstraints(maxHeight: 85),
-                        // padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
-                        child: ClipRRect(
-                            // borderRadius: BorderRadius.circular(16),
-                            child: Theme(
-                          data: Theme.of(context).copyWith(splashColor: Colors.transparent),
-                          child: BottomNavigationBar(
-                            type: BottomNavigationBarType.fixed,
-                            iconSize: 23,
-                            showSelectedLabels: false,
-                            showUnselectedLabels: false,
-                            selectedFontSize: 2,
-                            unselectedFontSize: 2,
-                            elevation: 0,
-                            items: [
-                              BottomNavigationBarItem(
-                                  tooltip: localizations.requests,
-                                  icon: const Icon(Icons.workspaces_outlined),
-                                  label: localizations.requests),
-                              BottomNavigationBarItem(
-                                  tooltip: localizations.toolbox,
-                                  icon: const Icon(Icons.hardware_outlined),
-                                  label: localizations.toolbox),
-                              BottomNavigationBarItem(
-                                  tooltip: localizations.config,
-                                  icon: const Icon(Icons.description_outlined),
-                                  label: localizations.config),
-                              BottomNavigationBarItem(
-                                  tooltip: localizations.setting,
-                                  icon: const Icon(Icons.settings_outlined),
-                                  label: localizations.setting),
-                            ],
-                            currentIndex: _selectIndex.value,
-                            onTap: (index) => _selectIndex.value = index,
-                          ),
-                        )))
-                    : null)));
+            builder: (context, index, child) {
+              var theme = Theme.of(context);
+              return Scaffold(
+                  body: IndexedStack(index: index, children: navigationView),
+                  // 实心底导航（放弃毛玻璃：真机上模糊效果不明显，且 extendBody 会引入一系列页尾遮挡问题）
+                  bottomNavigationBar: widget.appConfiguration.bottomNavigation
+                      ? Container(
+                          decoration: BoxDecoration(
+                              color: theme.colorScheme.surface,
+                              border: Border(
+                                  top: BorderSide(color: theme.dividerColor.withValues(alpha: 0.6), width: 0.5))),
+                          child: SafeArea(
+                              top: false,
+                              child: Theme(
+                                data: theme.copyWith(splashColor: Colors.transparent),
+                                child: BottomNavigationBar(
+                                  type: BottomNavigationBarType.fixed,
+                                  backgroundColor: Colors.transparent,
+                                  iconSize: 20,
+                                  // 设计稿 .p-bn：图标 19 + 9px 文字标签
+                                  showSelectedLabels: true,
+                                  showUnselectedLabels: true,
+                                  selectedFontSize: 10,
+                                  unselectedFontSize: 10,
+                                  elevation: 0,
+                                  items: [
+                                    // 设计稿线条 SVG 图标：list / wrench / sliders / gear（工具箱第 2、配置第 3）
+                                    // 与桌面 rail 首项同款标签（设计稿底导航「请求」）
+                                    _navItem(context, 'list', localizations.navRequests, index == 0),
+                                    _navItem(context, 'wrench', localizations.toolbox, index == 1),
+                                    _navItem(context, 'sliders', localizations.config, index == 2),
+                                    _navItem(context, 'gear', localizations.setting, index == 3),
+                                  ],
+                                  currentIndex: _selectIndex.value,
+                                  onTap: (index) => _selectIndex.value = index,
+                                ),
+                              )))
+                      : null);
+            }));
+  }
+
+  /// 底导航项：设计稿线条 SVG 图标，选中主色 / 未选中灰
+  BottomNavigationBarItem _navItem(BuildContext context, String icon, String label, bool selected) {
+    var theme = Theme.of(context);
+    return BottomNavigationBarItem(
+        tooltip: label,
+        icon: SvgIcon(icon,
+            size: 20, color: selected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant),
+        label: label);
   }
 
   @override
@@ -304,32 +331,37 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
 
       return PictureInPicture.enterPictureInPictureMode(
           Platform.isAndroid ? await localIp() : "127.0.0.1", proxyServer.port,
-          appList: appList, disallowApps: disallowApps);
+          appList: appList, disallowApps: disallowApps, setSystemProxy: proxyServer.configuration.enableSystemProxy);
     }
     return false;
   }
 
   @override
-  onPictureInPictureModeChanged(bool isInPictureInPictureMode) async {
+  void onPictureInPictureModeChanged(bool isInPictureInPictureMode) {
     if (isInPictureInPictureMode) {
-      Navigator.push(
-          context,
-          PageRouteBuilder(
-              transitionDuration: Duration.zero,
-              reverseTransitionDuration: Duration.zero,
-              pageBuilder: (context, animation, secondaryAnimation) {
-                return PictureInPictureWindow(MobileApp.container);
-              }));
+      if (_pictureInPictureRoute?.isActive ?? false) return;
+
+      final route = PageRouteBuilder<void>(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (context, animation, secondaryAnimation) {
+            return PictureInPictureWindow(MobileApp.container);
+          });
+      _pictureInPictureRoute = route;
+      Navigator.of(context).push(route);
       return;
     }
 
-    if (!isInPictureInPictureMode) {
-      Navigator.maybePop(context);
-      Vpn.isRunning().then((value) {
-        Vpn.isVpnStarted = value;
-        SocketLaunch.startStatus.value = ValueWrap.of(value);
-      });
+    final route = _pictureInPictureRoute;
+    _pictureInPictureRoute = null;
+    if (route?.isActive ?? false) {
+      // 系统退出画中画时直接移除对应路由，避免 maybePop 检查尚未初始化的 PopScope。
+      Navigator.of(context).removeRoute(route!);
     }
+    Vpn.isRunning().then((value) {
+      Vpn.isVpnStarted = value;
+      SocketLaunch.startStatus.value = ValueWrap.of(value);
+    });
   }
 
   void showUpgradeNotice() {
@@ -337,24 +369,24 @@ class MobileHomeState extends State<MobileHomePage> implements EventListener, Li
 
     String content = isCN
         ? '提示：默认不会开启HTTPS抓包，请安装证书后再开启HTTPS抓包。\n\n'
-            '1. 新增弱网模拟功能，支持自定义延迟、丢包、带宽限制等网络条件；\n'
-            '2. 新增环境变量高亮，URL 和 Headers 支持环境变量渲染与颜色区分；\n'
-            '3. 新增 GraphQL 操作名称识别与展示；\n'
-            '4. 新增请求重写规则检测，Body 视图中标识匹配的重写规则；\n'
-            '5. 增强 HTTP/2：实现大体积 Body 流式传输，优化 Header 编解码，新增分块传输解码与统一 Body 读取逻辑；\n'
-            '6. 增强 cURL 生成：改进 multipart/form-data 和二进制 Body 的导出；\n'
-            '7. 修复：Android VPN 网络切换导致抓包中断、WebSocket 多帧合并丢失、Socket 连接异常关闭、裸域名请求 URI 为空等问题。\n'
+            '1. 搜索条件支持记忆，重启后自动恢复（可在设置中开启）；\n'
+            '2. 移动端请求列表改为紧凑布局，方法、状态码和路径展示更清晰；\n'
+            '3. 自定义 CA 支持 EC 私钥和多级证书链，新增 eMudhra 兼容签名链（默认关闭）；\n'
+            '4. 优化 VPN 隧道与地址选择，远程脚本缓存支持持久化；\n'
+            '5. 修复 HTTP 压缩图片的预览与导出、WebSocket 二进制导出，以及重写/重定向的 HTTP 方法匹配；\n'
+            '6. 修复响应长时间等待、外部代理交接、代理重启及系统代理恢复问题；\n'
+            '7. Windows 再次启动时激活已有窗口，修复桌面多选状态残留。\n'
         : 'Note: HTTPS capture is disabled by default — please install the certificate before enabling HTTPS capture.\n\n'
-            '1. Added weak network simulation with customizable latency, packet loss, and bandwidth throttling;\n'
-            '2. Added environment variable highlighting with color-coded variable rendering in URLs and headers;\n'
-            '3. Added GraphQL operation name recognition and display;\n'
-            '4. Added request rewrite rule detection with rule matching indicators in the Body view;\n'
-            '5. Enhanced HTTP/2: streaming for large bodies, improved header handling, chunked transfer decoding and unified body reading;\n'
-            '6. Enhanced cURL generation: better multipart/form-data and binary body export;\n'
-            '7. Fixed: Android VPN capture interruption on network switch, WebSocket frame merging loss, socket hang-up, empty URI for bare domains, and more.\n';
+            '1. Remember search conditions and restore them after restart (optional in Settings);\n'
+            '2. Compact mobile request list with clearer method, status and path details;\n'
+            '3. Custom CA supports EC keys and certificate chains; added eMudhra signing chain (off by default);\n'
+            '4. Improved VPN tunnels and address selection; persistent remote script cache;\n'
+            '5. Fixed HTTP-compressed image preview/export, binary WebSocket export and method matching in rewrite/redirect;\n'
+            '6. Fixed long response waits, external proxy handoff, proxy restart and system proxy restoration issues;\n'
+            '7. Relaunching Windows now activates the existing window; fixed stale desktop multi-selection state.\n';
     showAlertDialog(isCN ? '更新内容V${AppConfiguration.version}' : "What's new in V${AppConfiguration.version}", content,
         () {
-      widget.appConfiguration.upgradeNoticeV30 = false;
+      widget.appConfiguration.upgradeNoticeV42 = false;
       widget.appConfiguration.flushConfig();
     });
   }
@@ -428,7 +460,6 @@ class RequestPageState extends State<RequestPage> {
         drawer: widget.appConfiguration.bottomNavigation
             ? null
             : DrawerWidget(proxyServer: proxyServer, container: MobileApp.container),
-        floatingActionButton: _launchActionButton(),
         body: ValueListenableBuilder(
             valueListenable: remoteDevice,
             builder: (context, value, _) {
@@ -444,19 +475,28 @@ class RequestPageState extends State<RequestPage> {
             }),
       ),
       PictureInPictureIcon(proxyServer),
+      // FAB 用 Stack 定位在右下（内层 Scaffold 的 floatingActionButton 会与底导航布局冲突）
+      Positioned(right: 16, bottom: 12, child: _launchActionButton()),
     ]);
   }
 
+  /// 主题色底，运行中 = 白 ⏹，已停止 = 白 ▶（图标白色由 SocketLaunch 移动端分支绘制）
   Widget _launchActionButton() {
-    var theme = Theme.of(context);
-    return Theme(
-        data: ThemeData.from(colorScheme: theme.colorScheme, textTheme: theme.textTheme, useMaterial3: true),
-        child: FloatingActionButton(
-          onPressed: null,
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: SocketLaunch(
-              proxyServer: proxyServer,
-              size: 36,
+    return ValueListenableBuilder<ValueWrap<bool>>(
+        valueListenable: SocketLaunch.startStatus,
+        builder: (context, status, _) {
+          var theme = Theme.of(context);
+          // 46px 正圆右下悬浮（设计稿 .p-fab）；启停统一主题主色，图标恒白，以图标区分状态
+          return SizedBox(
+            width: 46,
+            height: 46,
+            child: FloatingActionButton(
+              onPressed: null,
+              shape: const CircleBorder(),
+              backgroundColor: theme.colorScheme.primary,
+              child: SocketLaunch(
+                proxyServer: proxyServer,
+                size: 22,
               startup: proxyServer.configuration.startup,
               serverLaunch: false,
               onStart: () async {
@@ -474,7 +514,9 @@ class RequestPageState extends State<RequestPage> {
                 Vpn.startVpn(host, port, proxyServer.configuration, ipProxy: remoteDevice.value.ipProxy);
               },
               onStop: () => Vpn.stopVpn()),
-        ));
+            ),
+          );
+        });
   }
 
   /// 远程连接
@@ -562,21 +604,24 @@ class _MobileAppBar extends StatelessWidget implements PreferredSizeWidget {
 
     return AppBar(
         leading: bottomNavigation ? const SizedBox() : null,
+        leadingWidth: bottomNavigation ? 40 : null,
         systemOverlayStyle: Platform.isAndroid
             ? SystemUiOverlayStyle(
                 systemNavigationBarColor: ColorScheme.of(context).surface,
                 statusBarColor: ColorScheme.of(context).surface)
             : null,
         title: MobileSearch(
-            key: MobileApp.searchStateKey, onSearch: (val) => MobileApp.requestStateKey.currentState?.search(val)),
+          key: MobileApp.searchStateKey,
+          config: appConfiguration,
+          onSearch: (val) => MobileApp.requestStateKey.currentState?.search(val),
+        ),
         actions: [
           IconButton(
               tooltip: localizations.clear,
               icon: const Icon(Icons.delete_outline),
               onPressed: () => _onClear(context, localizations)),
-          const SizedBox(width: 2),
           MoreMenu(proxyServer: proxyServer, remoteDevice: remoteDevice),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
         ]);
   }
 }

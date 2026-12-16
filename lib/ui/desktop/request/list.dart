@@ -38,6 +38,7 @@ import 'package:proxypin/utils/lang.dart';
 import 'package:proxypin/utils/listenable_list.dart';
 
 import '../../component/model/search_model.dart';
+import '../../configuration.dart';
 import 'domains.dart';
 
 /// @author wanghongen
@@ -45,8 +46,15 @@ class DesktopRequestListWidget extends StatefulWidget {
   final ProxyServer proxyServer;
   final ListenableList<HttpRequest>? list;
   final NetworkTabController panel;
+  final AppConfiguration? searchConfig;
 
-  const DesktopRequestListWidget({super.key, required this.proxyServer, this.list, required this.panel});
+  const DesktopRequestListWidget({
+    super.key,
+    required this.proxyServer,
+    this.list,
+    required this.panel,
+    this.searchConfig,
+  });
 
   @override
   State<StatefulWidget> createState() {
@@ -85,9 +93,16 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
 
   @override
   void dispose() {
-    RequestWidget.removeAutoReadByIds(container.map((request) => request.requestId));
+    RequestWidget.removeRowStatesByIds(container.map((request) => request.requestId));
     selectionController.clear();
+    RequestWidget.clearSelection();
     super.dispose();
+  }
+
+  void cancelSelection() {
+    selectionController.clear();
+    RequestWidget.clearSelection();
+    widget.panel.change(null, null);
   }
 
   @override
@@ -95,8 +110,8 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
     super.build(context);
 
     List<Tab> tabs = [
-      Tab(child: Text(localizations.domainList, style: const TextStyle(fontSize: 13))),
-      Tab(child: Text(localizations.sequence, style: const TextStyle(fontSize: 13))),
+      Tab(height: 30, child: Text(localizations.domainList, style: const TextStyle(fontSize: 12.5))),
+      Tab(height: 30, child: Text(localizations.sequence, style: const TextStyle(fontSize: 12.5))),
     ];
 
     return FocusableActionDetector(
@@ -120,22 +135,25 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
             child: Builder(builder: (tabContext) {
               _tabController = DefaultTabController.of(tabContext);
               return Scaffold(
+                  backgroundColor: Theme.of(context).colorScheme.surface,
                   appBar: AppBar(
                     toolbarHeight: 40,
                     title: SizedBox(height: 40, child: TabBar(tabs: tabs, dividerColor: Colors.transparent)),
                     automaticallyImplyLeading: false,
                     actions: [popupMenus()],
                   ),
-                  bottomNavigationBar: Search(key: searchKey, onSearch: search),
                   body: Padding(
-                      padding: const EdgeInsets.only(right: 5),
+                      padding: const EdgeInsets.only(right: 2),
                       child: Column(children: [
                         Obx(() => selectionController.selectionMode.value
                             ? SelectionActionBar(
                                 selectionController: selectionController,
                                 onRepeat: repeatSelected,
                                 onExport: exportSelected,
-                                onDelete: deleteSelected)
+                                onDelete: deleteSelected,
+                                onCancel: cancelSelection,
+                                onSelectAll: toggleSelectAllCurrent,
+                                visibleCount: currentVisibleCount)
                             : SizedBox()),
                         Expanded(
                             child: TabBarView(physics: const NeverScrollableScrollPhysics(), children: [
@@ -166,12 +184,15 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
                             ),
                             onRemove: sequenceRemove,
                             onInitialized: () {
-                              if (searchKey.currentState?.searchModel.isNotEmpty == true) {
-                                requestSequenceKey.currentState?.search(searchKey.currentState!.searchModel);
+                              final search = searchKey.currentState;
+                              if (search != null && search.hasAppliedSearch && search.searchModel.isNotEmpty) {
+                                requestSequenceKey.currentState?.search(search.searchModel);
                               }
                             },
                           ),
                         ])),
+                        // 搜索挪到底部（旧版位置）
+                        Search(key: searchKey, onSearch: search, config: widget.searchConfig),
                       ])));
             })));
   }
@@ -254,14 +275,14 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
     container.removeWhere((element) => list.contains(element));
     domainListKey.currentState?.remove(list);
     requestSequenceKey.currentState?.remove(list);
-    RequestWidget.removeAutoReadByIds(list.map((request) => request.requestId));
+    RequestWidget.removeRowStatesByIds(list.map((request) => request.requestId));
   }
 
   ///移除
   void domainListRemove(List<HttpRequest> list) {
     container.removeWhere((element) => list.contains(element));
     requestSequenceKey.currentState?.remove(list);
-    RequestWidget.removeAutoReadByIds(list.map((request) => request.requestId));
+    RequestWidget.removeRowStatesByIds(list.map((request) => request.requestId));
     selectionController.prune(container.map((request) => request.requestId));
   }
 
@@ -269,7 +290,7 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
   void sequenceRemove(List<HttpRequest> list) {
     container.removeWhere((element) => list.contains(element));
     domainListKey.currentState?.remove(list);
-    RequestWidget.removeAutoReadByIds(list.map((request) => request.requestId));
+    RequestWidget.removeRowStatesByIds(list.map((request) => request.requestId));
     selectionController.prune(container.map((request) => request.requestId));
   }
 
@@ -285,7 +306,7 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
   ///清理
   void clean() {
     setState(() {
-      RequestWidget.removeAutoReadByIds(container.map((request) => request.requestId));
+      RequestWidget.removeRowStatesByIds(container.map((request) => request.requestId));
       container.clear();
       domainListKey.currentState?.clean();
       requestSequenceKey.currentState?.clean();
@@ -305,7 +326,7 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
     domainListKey.currentState?.clean();
     requestSequenceKey.currentState?.clean();
 
-    RequestWidget.removeAutoReadByIds(removeRange.map((request) => request.requestId));
+    RequestWidget.removeRowStatesByIds(removeRange.map((request) => request.requestId));
     selectionController.prune(container.map((request) => request.requestId));
   }
 
@@ -337,6 +358,23 @@ class DesktopRequestListState extends State<DesktopRequestListWidget> with Autom
         domainListKey.currentState?.selectRange(request);
         break;
     }
+  }
+
+  ///当前 tab 可见的请求 id（搜索过滤后的视图；域名 tab 仅含展开分组中的请求）
+  List<String> currentVisibleRequestIds() {
+    switch (_tabController?.index) {
+      case 1:
+        return requestSequenceKey.currentState?.view.map((request) => request.requestId).toList() ?? const [];
+      case 0:
+      default:
+        return domainListKey.currentState?.currentView().map((request) => request.requestId).toList() ?? const [];
+    }
+  }
+
+  int currentVisibleCount() => currentVisibleRequestIds().length;
+
+  void toggleSelectAllCurrent() {
+    selectionController.toggleSelectAll(currentVisibleRequestIds());
   }
 
   void repeatSelected() {

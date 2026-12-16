@@ -1,5 +1,6 @@
 // ignore: unused_import
 import 'package:intl/intl.dart' as intl;
+
 import 'app_localizations.dart';
 
 // ignore_for_file: type=lint
@@ -21,6 +22,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get requests => '抓包';
 
   @override
+  String get navRequests => '请求';
+
+  @override
   String get favorites => '收藏';
 
   @override
@@ -31,6 +35,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get preference => '偏好设置';
+
+  @override
+  String get preferenceShort => '偏好';
 
   @override
   String get feedback => '反馈';
@@ -61,9 +68,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get password => '密码';
-
-  @override
-  String get proxySetting => '代理设置';
 
   @override
   String get setAs => '设置为';
@@ -130,6 +134,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeDark => '深色';
+
+  @override
+  String get amoledBlack => '纯黑模式';
 
   @override
   String get language => '语言';
@@ -273,6 +280,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get requestMethod => '请求方法';
 
   @override
+  String get protocol => '协议';
+
+  @override
+  String get size => '大小';
+
+  @override
+  String get remoteAddress => '远程地址';
+
+  @override
+  String get requestTime => '请求时间';
+
+  @override
+  String get app => '应用';
+
+  @override
+  String get requestUrl => '请求 URL';
+
+  @override
   String get param => '参数';
 
   @override
@@ -306,6 +331,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get edit => '编辑';
 
   @override
+  String get moveUp => '上移';
+
+  @override
+  String get moveDown => '下移';
+
+  @override
+  String get dragSort => '拖动排序';
+
+  @override
   String get disabled => '禁用';
 
   @override
@@ -327,9 +361,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get replace => '替换';
-
-  @override
-  String get clickEdit => '点击编辑';
 
   @override
   String get refresh => '刷新';
@@ -452,6 +483,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get select => '选择';
+
+  @override
+  String get selectAll => '全选';
+
+  @override
+  String selectedItems(int count) {
+    return '已选 $count 项';
+  }
 
   @override
   String get copy => '复制';
@@ -607,6 +646,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get requestBody => '请求体';
 
   @override
+  String get queryParams => '查询参数';
+
+  @override
+  String get path => '路径';
+
+  @override
+  String get requestCookies => '请求 Cookies';
+
+  @override
+  String get responseCookies => '响应 Cookies';
+
+  @override
   String get responseBody => '响应体';
 
   @override
@@ -652,10 +703,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importCaP12 => '导入根证书 (.p12)';
 
   @override
-  String get trustCa => '信任证书';
+  String get clientCertificate => '客户端证书 (mTLS)';
 
   @override
-  String get profileDownload => 'Profile Download';
+  String get legacyCaChainAuto => '自动（按客户端匹配）';
+
+  @override
+  String get legacyCaChainAutoShort => '自动';
+
+  @override
+  String get legacyCaChainOff => '关闭';
+
+  @override
+  String get legacyCaChainTitle => '签名链';
+
+  @override
+  String get importClientCert => '导入客户端证书 (.p12)';
+
+  @override
+  String get expires => '有效期至';
+
+  @override
+  String get expired => '已过期';
+
+  @override
+  String get trustCa => '信任证书';
 
   @override
   String get exportCA => '导出根证书';
@@ -763,9 +835,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connect => '连接';
 
   @override
-  String get reconnect => '重新连接';
-
-  @override
   String remoteConnected(Object os) {
     return '已连接$os，流量将转发到$os';
   }
@@ -775,9 +844,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connectSuccess => '连接成功';
-
-  @override
-  String get connectedRemote => '已连接远程';
 
   @override
   String get connected => '已连接';
@@ -846,6 +912,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get clearConfirmSubtitle => '开启后，点击清理抓包记录会先弹出确认框';
 
   @override
+  String get rememberSearch => '记住上次搜索';
+
+  @override
+  String get rememberSearchSubtitle => '启动时自动恢复并应用上次搜索条件';
+
+  @override
   String get unlimited => '无限制';
 
   @override
@@ -905,12 +977,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get material3 => 'Material3是谷歌开源设计系统的最新版本';
 
   @override
-  String get iosVpnBackgroundAudio => '开启抓包后，退出到后台。为了维护主UI线程的网络通信，将启用静音音频播放以保持主线程运行。否则，它将只在后台运行30秒。您同意在启用抓包后在后台播放音频吗?';
-
-  @override
-  String get markRead => '标记已读';
-
-  @override
   String get autoRead => '自动已读';
 
   @override
@@ -947,6 +1013,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get certHashName => '证书Hash名称';
 
   @override
+  String get certHashShort => '证书Hash';
+
+  @override
   String get regExp => '正则表达式';
 
   @override
@@ -954,12 +1023,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get qrCode => '二维码';
-
-  @override
-  String get jsonViewer => 'JSON 工具';
-
-  @override
-  String get xmlViewer => 'XML 查看器';
 
   @override
   String get textDiff => '文本对比';
@@ -1117,6 +1180,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sponsorAfdian => '爱发电赞助';
 
   @override
+  String get meshPinSubtitle => '跨设备组网与远程桌面，连接你的私有网络';
+
+  @override
+  String get privacy => '隐私';
+
+  @override
   String get privacyPolicy => '隐私协议';
 
   @override
@@ -1178,6 +1247,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get envUsageHint => '规则中使用 %s 引用变量,脚本中通过 context.env 读写。';
 
   @override
+  String get envInsertBuiltIn => '插入内置变量';
+
+  @override
   String get weakNetwork => '网络限制';
 
   @override
@@ -1209,6 +1281,240 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get weakNetworkRules => 'URL 规则';
+
+  @override
+  String get mcpService => 'MCP Server';
+
+  @override
+  String get mcpServiceDescribe => '为 Model Context Protocol (MCP) 与 Claude 等 AI 工具通信启动本地 HTTP 服务器。';
+
+  @override
+  String get mcpEnable => '启用 MCP 服务器';
+
+  @override
+  String get mcpPort => '端口';
+
+  @override
+  String get mcpConfig => 'MCP 配置';
+
+  @override
+  String get mcpRedact => '在发送给 AI 之前脱敏敏感数据';
+
+  @override
+  String get mcpRedactDescribe => '在发送到 AI 工具前自动脱敏敏感信息。';
+
+  @override
+  String mcpHintRun(String client) {
+    return '在终端中运行此命令，将 ProxyPin MCP 添加到 $client。';
+  }
+
+  @override
+  String get mcpAboutTitle => '关于 MCP 集成';
+
+  @override
+  String get mcpAboutText =>
+      'MCP (Model Context Protocol) 允许像 Claude 这样的 AI 助手与 ProxyPin 交互。AI 可以读取捕获的 HTTP 流量、创建调试规则（Map Local、Map Remote、断点），并帮助分析网络问题。';
+
+  @override
+  String get mcpLearnMore => '了解有关 MCP 的更多信息';
+
+  @override
+  String get mcpEndpoint => 'MCP 服务地址';
+
+  @override
+  String get mcpListenAddress => '监听地址';
+
+  @override
+  String get mcpListenAddressDescribe => '127.0.0.1 仅允许本设备连接；0.0.0.0 允许本设备及局域网内的客户端连接。';
+
+  @override
+  String get mcpPortInvalid => '请输入 1024-65535 之间的有效端口';
+
+  @override
+  String get mcpAccessToken => '访问令牌';
+
+  @override
+  String get mcpAuthEnabled => '启用访问令牌鉴权';
+
+  @override
+  String get mcpAuthEnabledDescribe => '关闭后客户端无需凭据即可连接，请仅在可信设备或网络环境中关闭。';
+
+  @override
+  String get mcpLanGuide => '保持手机与电脑连接同一 Wi-Fi，在电脑终端运行下面任一命令，或将配置粘贴到 AI 客户端的 MCP 设置中。';
+
+  @override
+  String get mcpLanTokenNote => '该令牌拥有 MCP 工具的完整访问权限。点击令牌旁的刷新按钮可吊销并重新生成。';
+
+  @override
+  String get mcpOtherClients => '其他 AI 客户端';
+
+  @override
+  String get mcpOtherClientsHint =>
+      '适用于 Cursor、Cline、Gemini CLI、Cherry Studio、VS Code Copilot 等支持 Streamable HTTP 的 MCP 客户端：将服务地址和 Bearer 令牌（或整段 JSON）填入客户端的 MCP 设置即可。';
+
+  @override
+  String get mcpOneClick => '电脑端一键配置';
+
+  @override
+  String get mcpOneClickHint =>
+      '复制对应命令到电脑上执行：macOS/Linux 用终端，Windows 用 PowerShell。脚本会自动探测已安装的 AI 客户端（Claude Code、Codex、Cursor、Gemini CLI）并通过 Wi-Fi 完成配置。';
+
+  @override
+  String get mcpRegenerateToken => '重置令牌';
+
+  @override
+  String get statusRunning => '运行中';
+
+  @override
+  String get statusStopped => '已停止';
+
+  @override
+  String get mcpHintTerminal => '复制后在终端中运行即可。';
+
+  @override
+  String get mcpHintJson => '粘贴到客户端的 MCP 设置中。';
+
+  @override
+  String get mcpHintCopilot => '粘贴到 VS Code 的 settings.json → mcp.servers。';
+
+  @override
+  String get mcpHintLingma => '打开 通义灵码 IDE → 头像 → 个人设置 → MCP 服务 → 手工添加（HTTP/URL 类型）。';
+
+  @override
+  String get mcpHintCherry => 'Cherry Studio → 设置 → MCP 服务器 → 添加。';
+
+  @override
+  String get mcpHintDoubao => 'MarsCode IDE → 设置 → MCP → 添加（HTTP/URL 类型）。';
+
+  @override
+  String get mcpSetup => '一键配置';
+
+  @override
+  String get mcpStartChat => '开始对话';
+
+  @override
+  String get mcpSetupDone => '已配置，重启 AI 客户端后生效。';
+
+  @override
+  String get mcpSetupFail => '配置失败：';
+
+  @override
+  String mcpCliMissing(Object cli) {
+    return '未在 PATH 中找到 $cli 命令，请改用「打开终端执行」。';
+  }
+
+  @override
+  String get mcpUnsupported => '该客户端不支持一键配置，请手动配置。';
+
+  @override
+  String get mcpStartFailed => 'MCP 服务启动失败';
+
+  @override
+  String get replayTasks => '重放任务';
+
+  @override
+  String get clearFinished => '清除已完成';
+
+  @override
+  String get statusWaiting => '等待中';
+
+  @override
+  String get statusCancelled => '已取消';
+
+  @override
+  String get statusPaused => '已暂停';
+
+  @override
+  String get pause => '暂停';
+
+  @override
+  String get resume => '继续';
+
+  @override
+  String get overview => '概览';
+
+  @override
+  String get network => '网络';
+
+  @override
+  String get trafficControl => '流量控制';
+
+  @override
+  String get rulesPageHint => '点击行打开对应窗口';
+
+  @override
+  String get notEnabled => '未开启';
+
+  @override
+  String statusEnabledRules(int count) {
+    return '启用中 · $count 条规则';
+  }
+
+  @override
+  String statusEnabledScripts(int count) {
+    return '启用中 · $count 个脚本';
+  }
+
+  @override
+  String rulesCount(int count) {
+    return '$count 条规则';
+  }
+
+  @override
+  String scriptsCount(int count) {
+    return '$count 个脚本';
+  }
+
+  @override
+  String get requestBlockDesc => '按规则拦截请求，直接断开或返回错误';
+
+  @override
+  String get requestRewriteDesc => '按规则修改请求 / 响应的行、头、体';
+
+  @override
+  String get requestMapDesc => '映射到本地文件或远程地址';
+
+  @override
+  String get requestCryptoDesc => '加解密请求 / 响应体，便于查看明文';
+
+  @override
+  String get scriptDesc => '用 JavaScript 编程化处理请求与响应';
+
+  @override
+  String get breakpointDesc => '拦截请求 / 响应，修改后再放行';
+
+  @override
+  String get allFunctions => '全部功能';
+
+  @override
+  String get customizeToolbar => '自定义快捷工具栏';
+
+  @override
+  String get restoreDefaults => '恢复默认';
+
+  @override
+  String get pinnedDragSort => '已固定（拖拽排序）';
+
+  @override
+  String get pinToolsHint => '全部功能（点 + 固定到工具栏）';
+
+  @override
+  String get image => '图片';
+
+  @override
+  String get filtered => '过滤';
+
+  @override
+  String get timeFormat => '时间格式';
+
+  @override
+  String get timeFormatSubtitle => '请求列表时间显示格式 (12小时 / 24小时)';
+
+  @override
+  String get timeFormat24 => '24小时';
+
+  @override
+  String get timeFormat12 => '12小时';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -1226,6 +1532,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get requests => '抓包';
+
+  @override
+  String get navRequests => '請求';
 
   @override
   String get favorites => '收藏';
@@ -1270,9 +1579,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get password => '密碼';
 
   @override
-  String get proxySetting => '代理設定';
-
-  @override
   String get setAs => '設定為';
 
   @override
@@ -1288,7 +1594,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get download => '下載';
 
   @override
-  String get config => '設定';
+  String get config => '配置';
 
   @override
   String get version => '版本';
@@ -1337,6 +1643,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get themeDark => '深色';
+
+  @override
+  String get amoledBlack => '純黑模式';
 
   @override
   String get language => '語言';
@@ -1477,6 +1786,24 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get requestMethod => '請求方法';
 
   @override
+  String get protocol => '協議';
+
+  @override
+  String get size => '大小';
+
+  @override
+  String get remoteAddress => '遠程地址';
+
+  @override
+  String get requestTime => '請求時間';
+
+  @override
+  String get app => '應用';
+
+  @override
+  String get requestUrl => '請求 URL';
+
+  @override
   String get param => '參數';
 
   @override
@@ -1510,6 +1837,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get edit => '編輯';
 
   @override
+  String get moveUp => '上移';
+
+  @override
+  String get moveDown => '下移';
+
+  @override
   String get disabled => '停用';
 
   @override
@@ -1531,9 +1864,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get replace => '替換';
-
-  @override
-  String get clickEdit => '點選編輯';
 
   @override
   String get refresh => '重新整理';
@@ -1656,6 +1986,14 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get select => '選擇';
+
+  @override
+  String get selectAll => '全選';
+
+  @override
+  String selectedItems(int count) {
+    return '已選 $count 項';
+  }
 
   @override
   String get copy => '複製';
@@ -1811,6 +2149,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get requestBody => '請求體';
 
   @override
+  String get queryParams => '查詢參數';
+
+  @override
+  String get path => '路徑';
+
+  @override
+  String get requestCookies => '請求 Cookies';
+
+  @override
+  String get responseCookies => '回應 Cookies';
+
+  @override
   String get responseBody => '回應體';
 
   @override
@@ -1856,10 +2206,19 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get importCaP12 => '匯入根憑證 (.p12)';
 
   @override
-  String get trustCa => '信任憑證';
+  String get legacyCaChainAuto => '自動（按用戶端匹配）';
 
   @override
-  String get profileDownload => '已下載描述檔案';
+  String get legacyCaChainAutoShort => '自動';
+
+  @override
+  String get legacyCaChainOff => '關閉';
+
+  @override
+  String get legacyCaChainTitle => '簽章鏈';
+
+  @override
+  String get trustCa => '信任憑證';
 
   @override
   String get exportCA => '匯出根憑證';
@@ -1966,9 +2325,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get connect => '連接';
 
   @override
-  String get reconnect => '重新連接';
-
-  @override
   String remoteConnected(Object os) {
     return '已連接$os，流量將轉發到$os';
   }
@@ -1978,9 +2334,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get connectSuccess => '連接成功';
-
-  @override
-  String get connectedRemote => '已連接遠端';
 
   @override
   String get connected => '已連接';
@@ -2047,6 +2400,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get clearConfirmSubtitle => '開啟後，點擊清理抓包記錄會先彈出確認框';
+
+  @override
+  String get rememberSearch => '記住上次搜尋';
+
+  @override
+  String get rememberSearchSubtitle => '啟動時自動恢復並套用上次搜尋條件';
 
   @override
   String get unlimited => '無限制';
@@ -2142,6 +2501,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get certHashName => '憑證Hash名稱';
+
+  @override
+  String get certHashShort => '憑證Hash';
 
   @override
   String get regExp => '正規表示式';
@@ -2261,6 +2623,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get sponsorAfdian => '愛發電贊助';
 
   @override
+  String get meshPinSubtitle => '跨裝置組網與遠端桌面，連接你的私有網路';
+
+  @override
   String get privacyPolicy => '隱私協議';
 
   @override
@@ -2321,6 +2686,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get envUsageHint => '規則中使用 %s 引用變數,腳本中透過 context.env 讀寫。';
 
   @override
+  String get envInsertBuiltIn => '插入內建變數';
+
+  @override
   String get weakNetwork => '網路限制';
 
   @override
@@ -2352,4 +2720,123 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get weakNetworkRules => 'URL 規則';
+
+  @override
+  String get mcpServiceDescribe => '啟動本機 HTTP 伺服器，讓 Model Context Protocol (MCP) 與 Claude 等 AI 工具通訊。';
+
+  @override
+  String get mcpAuthEnabled => '啟用存取權杖驗證';
+
+  @override
+  String get mcpAuthEnabledDescribe => '關閉後用戶端無需憑證即可連線，請僅在可信裝置或網路環境中關閉。';
+
+  @override
+  String get statusRunning => '執行中';
+
+  @override
+  String get replayTasks => '重放任務';
+
+  @override
+  String get clearFinished => '清除已完成';
+
+  @override
+  String get statusWaiting => '等待中';
+
+  @override
+  String get statusCancelled => '已取消';
+
+  @override
+  String get statusPaused => '已暫停';
+
+  @override
+  String get pause => '暫停';
+
+  @override
+  String get resume => '繼續';
+
+  @override
+  String get overview => '概覽';
+
+  @override
+  String get network => '網絡';
+
+  @override
+  String get trafficControl => '流量控制';
+
+  @override
+  String get rulesPageHint => '點擊行開啟對應視窗';
+
+  @override
+  String get notEnabled => '未開啟';
+
+  @override
+  String statusEnabledRules(int count) {
+    return '啟用中 · $count 條規則';
+  }
+
+  @override
+  String statusEnabledScripts(int count) {
+    return '啟用中 · $count 個腳本';
+  }
+
+  @override
+  String rulesCount(int count) {
+    return '$count 條規則';
+  }
+
+  @override
+  String scriptsCount(int count) {
+    return '$count 個腳本';
+  }
+
+  @override
+  String get requestBlockDesc => '按規則攔截請求，直接斷開或返回錯誤';
+
+  @override
+  String get requestRewriteDesc => '按規則修改請求 / 響應的行、頭、體';
+
+  @override
+  String get requestMapDesc => '映射到本地檔案或遠端地址';
+
+  @override
+  String get requestCryptoDesc => '加解密請求 / 響應體，便於查看明文';
+
+  @override
+  String get scriptDesc => '用 JavaScript 編程化處理請求與響應';
+
+  @override
+  String get breakpointDesc => '攔截請求 / 響應，修改後再放行';
+
+  @override
+  String get allFunctions => '全部功能';
+
+  @override
+  String get customizeToolbar => '自訂快捷工具欄';
+
+  @override
+  String get restoreDefaults => '恢復默認';
+
+  @override
+  String get pinnedDragSort => '已固定（拖曳排序）';
+
+  @override
+  String get pinToolsHint => '全部功能（點 + 固定到工具欄）';
+
+  @override
+  String get image => '圖片';
+
+  @override
+  String get filtered => '過濾';
+
+  @override
+  String get timeFormat => '時間格式';
+
+  @override
+  String get timeFormatSubtitle => '請求列表時間顯示格式 (12小時 / 24小時)';
+
+  @override
+  String get timeFormat24 => '24小時';
+
+  @override
+  String get timeFormat12 => '12小時';
 }

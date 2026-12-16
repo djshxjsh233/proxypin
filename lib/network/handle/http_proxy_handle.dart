@@ -61,6 +61,11 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
 
   @override
   void channelInactive(ChannelContext channelContext, Channel channel) {
+    if (identical(channel, channelContext.clientChannel)) {
+      channelContext.clientInactive = true;
+      // 重定向上游使用独立 context，不会出现在 serverChannel 中。
+      channelContext.closeAuxiliaryChannels();
+    }
     Channel? remoteChannel = channelContext.serverChannel;
     remoteChannel?.close();
     // log.d("[${channel.id}] close  ${channel.error}");
@@ -108,7 +113,7 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
       // log.d(
       //     "[${channel.id}] streamId:${httpRequest.streamId ?? ''} ${httpRequest.protocolVersion}  ${httpRequest.method.name} ${httpRequest.requestUrl}");
       if (HostFilter.filter(httpRequest.hostAndPort?.host)) {
-        await remoteChannel?.write(channelContext, httpRequest);
+        if (remoteChannel != null) await channelContext.writeForwardedRequest(remoteChannel, httpRequest);
         return;
       }
 
@@ -139,7 +144,8 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
 
       //重定向
       var uri = request!.domainPath;
-      String? redirectUrl = await (RequestRewriteInterceptor.instance).getRedirectRule(uri);
+      String? redirectUrl =
+          await (RequestRewriteInterceptor.instance).getRedirectRule(uri, method: request.method);
       if (redirectUrl?.isNotEmpty == true) {
         await redirect(channelContext, channel, request, redirectUrl!);
         return;
@@ -152,14 +158,16 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
         final requestUri = request.requestUri!;
         request.uri = "${requestUri.path}${requestUri.hasQuery ? '?${requestUri.query}' : ''}";
       }
-      await remoteChannel?.write(channelContext, request);
+      if (remoteChannel != null) await channelContext.writeForwardedRequest(remoteChannel, request);
     }
   }
 
   Future<bool> _tryHandleRewriteResponseOnConnectFailure(
       ChannelContext channelContext, Channel clientChannel, HttpRequest request, dynamic error) async {
     final manager = await RequestRewriteManager.instance;
-    final rewriteRule = manager.getRewriteRule(request.requestUrl, [RuleType.responseReplace, RuleType.responseUpdate]);
+    final rewriteRule = manager.getRewriteRule(
+        request.requestUrl, [RuleType.responseReplace, RuleType.responseUpdate],
+        method: request.method);
     if (rewriteRule == null) {
       return false;
     }
@@ -193,16 +201,45 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
       httpRequest.uri = redirectUri.toString();
     }
     httpRequest.headers.host = '${redirectUri.host}${redirectUri.hasPort ? ':${redirectUri.port}' : ''}';
-    var redirectChannel = await HttpClients.connect(redirectUri, proxyHandler, channelContext);
-    channelContext.serverChannel = redirectChannel;
-    await redirectChannel.write(channelContext, httpRequest);
+
+    // 重定向目标可能是另一个 host，不能复用或覆盖原连接的 serverChannel：
+    // 否则同一客户端后续发往原 host 的请求会被写到重定向通道（#1058）。
+    final redirectContext = channelContext.createAuxiliaryContext(httpRequest);
+    final h2Client = httpRequest.protocolVersion == 'HTTP/2' ||
+        channelContext.clientChannel?.selectedProtocol == 'h2' ||
+        channelContext.clientChannel?.selectedProtocol == 'h2-14';
+    if (h2Client && channelContext.isHttp2Translation) {
+      // 上游 h1 的翻译场景还没有真实 h2 SETTINGS 可转发；重定向绕过了
+      // writeForwardedRequest 的常规前言流程，这里补上。主 context 的粘性
+      // 标记保证同一连接只发送一次。h2 上游和 h2c 已有自己的初始 SETTINGS。
+      await channelContext.sendTranslationServerPreface();
+    }
+    final Channel redirectChannel;
+    try {
+      redirectChannel = await HttpClients.connect(redirectUri, proxyHandler, redirectContext);
+    } catch (error) {
+      redirectContext.serverChannel?.close();
+      rethrow;
+    }
+    if (channelContext.clientInactive || channel.isClosed) {
+      redirectChannel.close();
+      return;
+    }
+
+    channelContext.addAuxiliaryChannel(redirectChannel);
+    redirectContext.putAttribute(channel.id, redirectChannel);
+    redirectContext.putAttribute(redirectChannel.id, channel);
+    redirectChannel.socket.done.whenComplete(() {
+      channelContext.removeAuxiliaryChannel(redirectChannel);
+    }).ignore();
+    await redirectChannel.write(redirectContext, httpRequest);
   }
 
   /// 获取远程连接
   Future<Channel> _getRemoteChannel(
       ChannelContext channelContext, Channel clientChannel, HttpRequest httpRequest) async {
     //客户端连接 作为缓存
-    Channel? remoteChannel = channelContext.serverChannel;
+    Channel? remoteChannel = await channelContext.readyServerChannel;
     if (remoteChannel != null) {
       return remoteChannel;
     }
@@ -232,8 +269,10 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
       } else {
         if (clientChannel.isSsl) {
           await HttpClients.connectRequest(channelContext, hostAndPort, proxyChannel, proxyInfo: proxyInfo);
+          // h2 客户端也带上 http/1.1 兜底：h1-only 上游能显式选择，
+          // 避免严苛 ALPN 配置的服务器直接 handshake 失败（差异由转换层桥接）
           await proxyChannel.secureSocket(channelContext,
-              host: hostAndPort.host, supportedProtocols: httpRequest.protocolVersion == "HTTP/2" ? ["h2"] : null);
+              host: hostAndPort.host, supportedProtocols: httpRequest.protocolVersion == "HTTP/2" ? ["h2", "http/1.1"] : null);
         }
       }
 
@@ -253,11 +292,12 @@ class HttpProxyChannelHandler extends ChannelHandler<HttpRequest> {
 
     final proxyChannel = await connectRemote(channelContext, clientChannel, remoteAddress);
     if (clientChannel.isSsl) {
-      await proxyChannel.secureSocket(channelContext,
-          host: hostAndPort.host,
-          supportedProtocols: channelContext.clientChannel?.selectedProtocol == null
-              ? null
-              : [channelContext.clientChannel!.selectedProtocol!]);
+      final clientProtocol = channelContext.clientChannel?.selectedProtocol;
+      // h2 客户端带上 http/1.1 兜底，让 h1-only 上游显式选择而不是沉默
+      final supportedProtocols = clientProtocol == null
+          ? null
+          : (clientProtocol == 'h2' || clientProtocol == 'h2-14' ? ['h2', 'http/1.1'] : [clientProtocol]);
+      await proxyChannel.secureSocket(channelContext, host: hostAndPort.host, supportedProtocols: supportedProtocols);
     }
 
     //https代理新建连接请求
@@ -288,27 +328,74 @@ class HttpResponseProxyHandler extends ChannelHandler<HttpResponse> {
 
   @override
   Future<void> channelRead(ChannelContext channelContext, Channel channel, HttpResponse msg) async {
+    // h2 -> h1 协议转换：响应关联以串行化槽位为准（_fillMessageMeta 用的
+    // currentRequest 在并发 h2 stream 下可能已被覆盖而错配），并挂上原
+    // h2 streamId 供编码回客户端。
+    final pendingTranslated = channelContext.isHttp2Translation ? channelContext.pendingTranslatedRequest : null;
+    if (pendingTranslated != null) {
+      msg.request = pendingTranslated;
+      msg.streamId = pendingTranslated.streamId;
+      msg.requestId = pendingTranslated.requestId;
+    }
+
+    final finalResponse = msg.status.code < 100 || msg.status.code >= 200;
+    try {
+      final delivered = await _channelRead(channelContext, channel, msg);
+      if (delivered && finalResponse && channelContext.parentContext != null) {
+        channelContext.responseDelivered = true;
+        // h2 stream 状态属于主连接 context；子 context 的解码清理不会触及它。
+        final streamId = msg.streamId;
+        if (streamId != null) channelContext.parentContext?.removeStream(streamId);
+      }
+    } finally {
+      // 1xx（如 100 Continue）之后还有最终响应，不能释放屏障
+      if (pendingTranslated != null && finalResponse) {
+        channelContext.completeTranslatedResponse();
+      }
+      // 重定向上游是一次性的：最终响应写回客户端后关闭，避免长连接客户端
+      // 每触发一次重定向就遗留一条空闲连接。SSE/WebSocket 会切换 dispatcher
+      // handler，不能在此关闭，仍由各自的连接生命周期管理。
+      if (finalResponse &&
+          !msg.isWebSocket &&
+          !msg.headers.contentType.toLowerCase().startsWith('text/event-stream') &&
+          channelContext.parentContext != null &&
+          identical(channel.dispatcher.handler, this) &&
+          !channel.isClosed) {
+        channelContext.parentContext?.removeAuxiliaryChannel(channel);
+        channel.close();
+      }
+    }
+  }
+
+  /// 返回是否已把响应写回客户端。拦截器丢弃响应时返回 false。
+  Future<bool> _channelRead(ChannelContext channelContext, Channel channel, HttpResponse msg) async {
     var request = msg.request ?? channelContext.currentRequest;
     request?.response = msg;
 
     //域名是否过滤
     if (HostFilter.filter(request?.hostAndPort?.host) || request?.method == HttpMethod.connect) {
       await clientChannel.write(channelContext, msg);
-      return;
+      return true;
     }
 
     // log.i("[${clientChannel.id}] Response $msg");
 
     HttpResponse? response = msg;
+    //请求上下文缺失（如 h2 响应早于请求关联）时直接透传，不走拦截器
+    if (request == null) {
+      listener?.onResponse(channelContext, msg);
+      await clientChannel.write(channelContext, msg);
+      return true;
+    }
     //拦截器
     for (var interceptor in interceptors) {
-      response = await interceptor.onResponse(request!, response!);
+      response = await interceptor.onResponse(request, response!);
       if (response == null) {
         logger.d("[${clientChannel.id}] Interceptor returned null, stopping processing");
         // Interceptor returned null, stopping processing
         listener?.onResponse(channelContext, msg);
         channel.close();
-        return;
+        return false;
       }
     }
 
@@ -317,15 +404,38 @@ class HttpResponseProxyHandler extends ChannelHandler<HttpResponse> {
     listener?.onResponse(channelContext, response!);
     //发送给客户端
     await clientChannel.write(channelContext, response!);
+    return true;
   }
 
   @override
   void channelInactive(ChannelContext channelContext, Channel channel) {
+    // 上游关闭：释放协议转换屏障（如 SSE 长流结束、connection: close）
+    channelContext.completeTranslatedResponse();
+    final parent = channelContext.parentContext;
+    if (parent != null) {
+      parent.removeAuxiliaryChannel(channel);
+      final client = channelContext.clientChannel;
+      if (client != null && !client.isClosed && channelContext.responseDelivered) {
+        // 最终响应已写回，临时上游随后关闭不能连带关闭仍健康的客户端连接。
+        return;
+      }
+    }
+    if (channelContext.isHttp2Translation || channelContext.wasHttp2Translation) {
+      // h2 -> h1 转换：上游 h1 连接关闭（connection: close 很常见）不影响仍健康的
+      // h2 客户端连接。清理上游连接与通道映射，下一个 stream 会重建连接。
+      if (identical(channelContext.serverChannel, channel)) {
+        channelContext.putAttribute(channelContext.clientChannel!.id, null);
+        channelContext.putAttribute(channel.id, null);
+        channelContext.serverChannel = null;
+      }
+      return;
+    }
     clientChannel.close();
   }
 
   @override
   void exceptionCaught(ChannelContext channelContext, Channel channel, error, {StackTrace? trace}) {
+    channelContext.completeTranslatedResponse();
     super.exceptionCaught(channelContext, channel, error, trace: trace);
     for (var interceptor in interceptors) {
       interceptor.onError(channelContext.currentRequest, error, trace);

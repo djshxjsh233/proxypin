@@ -63,14 +63,15 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
     DecoderResult<T> result = DecoderResult<T>();
 
     //Connection Preface PRI * HTTP/2.0
-    if (byteBuf.get(byteBuf.readerIndex) == 0x50 &&
-        byteBuf.get(byteBuf.readerIndex + 1) == 0x52 &&
-        byteBuf.get(byteBuf.readerIndex + 2) == 0x49 &&
-        isConnectionPrefacePRI(byteBuf)) {
+    if (this is Http2RequestDecoder && hasConnectionPrefacePrefix(byteBuf)) {
+      if (byteBuf.readableBytes() < connectionPrefacePRI.length) {
+        return DecoderResult<T>(isDone: false);
+      }
       result.forward = byteBuf.readBytes(connectionPrefacePRI.length);
       // logger.d(
       //     "Connection Preface ${connectionPrefacePRI.length} ${String.fromCharCodes(result.forward!)} ${byteBuf.readableBytes()}");
       if (byteBuf.readableBytes() <= 0) {
+        result.isDone = false;
         return result;
       }
     }
@@ -191,7 +192,9 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
         break;
       case FrameType.data:
         //处理DATA帧
-        var message = getMessage(channelContext, frameHeader)!;
+        var message = getMessage(channelContext, frameHeader);
+        // 已取消流的迟到 DATA 不能使整个复用连接崩溃。
+        if (message == null) return result;
         bool isSseResponse =
             message is HttpResponse && message.headers.contentType.toLowerCase().startsWith('text/event-stream');
         if (isSseResponse) {
@@ -202,7 +205,10 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
 
         // 大 body stream 直接转发 DATA 帧，不累积 body
         if (_largeBodyStreamIds.contains(frameHeader.streamIdentifier)) {
-          result.forward = List.from(frameHeader.encode())..addAll(framePayload);
+          final bytes = List<int>.from(frameHeader.encode())..addAll(framePayload);
+          if (!channelContext.bufferPendingHttp2StreamFrame(frameHeader.streamIdentifier, bytes)) {
+            result.forward = bytes;
+          }
           if (frameHeader.hasEndStreamFlag) {
             _largeBodyStreamIds.remove(frameHeader.streamIdentifier);
           }
@@ -216,6 +222,14 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
         }
         break;
       case FrameType.settings:
+        if (this is Http2RequestDecoder &&
+            frameHeader.hasAckFlag &&
+            frameHeader.streamIdentifier == 0 &&
+            frameHeader.length == 0 &&
+            channelContext.consumeInitialHttp2SettingsAck()) {
+          // 仅消费代理自己发出的初始SETTINGS的确认，不转交给尚未发送该帧的上游。
+          return result;
+        }
         SettingHandler.handleSettingsFrame(channelContext, frameHeader, ByteBuf(framePayload));
         result.forward = List.from(frameHeader.encode())..addAll(framePayload);
         return result;
@@ -223,8 +237,10 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
         // stream 中断：清理 streaming upload 标记，避免泄漏
         _headerEndStreamPending.remove(frameHeader.streamIdentifier);
         if (_largeBodyStreamIds.remove(frameHeader.streamIdentifier)) {
-          logger.w(
-              "[${channelContext.clientChannel?.id}] h2 streaming stream:${frameHeader.streamIdentifier} reset");
+          logger.w("[${channelContext.clientChannel?.id}] h2 streaming stream:${frameHeader.streamIdentifier} reset");
+        }
+        if (this is Http2RequestDecoder && !channelContext.cancelHttp2Request(frameHeader.streamIdentifier)) {
+          return result;
         }
         result.forward = List.from(frameHeader.encode())..addAll(framePayload);
         return result;
@@ -300,10 +316,16 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
 
     var emptyBody = data.body == null || data.body!.isEmpty;
 
+    // 1xx 信息响应（100 Continue / 103 Early Hints）只是中间响应，之后还有
+    // 最终响应，HEADERS 不能带 END_STREAM（RFC 9110 §15.2），否则客户端会
+    // 认为流已终结，同一 stream 上的最终响应帧就是协议错误。
+    var interimResponse = data is HttpResponse && data.status.code >= 100 && data.status.code < 200;
+
     //headers
     var headers = encodeHeaders(data);
 
-    writeHeadersFrame(bytesBuilder, channelContext, data.streamId!, headers, endStream: emptyBody);
+    writeHeadersFrame(bytesBuilder, channelContext, data.streamId!, headers,
+        endStream: emptyBody && !interimResponse);
 
     //body
     if (!emptyBody) {
@@ -394,11 +416,11 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
     bytesBuilder.add(payload);
   }
 
-  bool isConnectionPrefacePRI(ByteBuf data) {
-    if (data.readableBytes() < 9) {
+  static bool hasConnectionPrefacePrefix(ByteBuf data) {
+    if (!data.isReadable()) {
       return false;
     }
-    for (int i = 0; i < connectionPrefacePRI.length; i++) {
+    for (int i = 0; i < min(data.readableBytes(), connectionPrefacePRI.length); i++) {
       if (data.get(data.readerIndex + i) != connectionPrefacePRI[i]) {
         return false;
       }
@@ -418,6 +440,7 @@ abstract class Http2Codec<T extends HttpMessage> implements Codec<T, T> {
     // Incremental SSE parsing: do not accumulate full body to avoid large memory usage
     final decoder = sseDecoders.putIfAbsent(frameHeader.streamIdentifier, () => SseDecoder());
     final frames = decoder.feed(Uint8List.fromList(data));
+    if (frameHeader.hasEndStreamFlag) frames.addAll(decoder.flush());
     for (final WebSocketFrame frame in frames) {
       frame.isFromClient = false; // server -> client
       message.messages.add(frame);
@@ -585,7 +608,7 @@ class Http2RequestDecoder extends Http2Codec<HttpRequest> {
     var uri = message.requestUri!;
     headers.add(Header.ascii(":method", message.method.name));
     headers.add(Header.ascii(":scheme", uri.scheme));
-    headers.add(Header.ascii(":authority", uri.host));
+    headers.add(Header.ascii(":authority", uri.authority));
     headers.add(Header.ascii(":path", message.uri));
 
     // h2 禁止的 hop-by-hop headers (RFC 7540 §8.1.2.2)：
@@ -640,9 +663,17 @@ class Http2ResponseDecoder extends Http2Codec<HttpResponse> {
   List<Header> encodeHeaders(HttpResponse message) {
     var headers = <Header>[];
     headers.add(Header.ascii(":status", message.status.code.toString()));
+
+    // h1 -> h2 转换时响应头可能带 h2 禁止的 hop-by-hop 头（RFC 7540 §8.1.2.2），
+    // 且 h2 要求头名小写；h1 上游的头名大小写任意，统一转小写。
+    const forbidden = {'connection', 'proxy-connection', 'keep-alive', 'transfer-encoding', 'upgrade'};
+
     message.headers.forEach((key, values) {
+      final lower = key.toLowerCase();
+      if (forbidden.contains(lower)) return;
       for (var value in values) {
-        headers.add(Header.ascii(key, value));
+        headers
+            .add(Header(latin1.encode(lower), Http2RequestDecoder._sanitizeHeaderValue(latin1.encode(value))));
       }
     });
     return headers;

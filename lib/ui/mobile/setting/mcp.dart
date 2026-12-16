@@ -1,262 +1,528 @@
-import 'dart:convert';
+/*
+ * Copyright 2026 Hongen Wang All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_toastr/flutter_toastr.dart';
-import 'package:proxypin/mcp/mcp_manager.dart';
-import 'package:proxypin/ui/component/widgets.dart';
+import 'package:proxypin/l10n/app_localizations.dart';
+import 'package:proxypin/mcp/mcp_listen_options.dart';
+import 'package:proxypin/mcp/mcp_service.dart';
+import 'package:proxypin/network/bin/server.dart';
+import 'package:proxypin/ui/configuration.dart';
+import 'package:proxypin/ui/component/mcp_docs.dart';
+import 'package:proxypin/ui/component/port_edit_dialog.dart';
+import 'package:proxypin/ui/mobile/mobile.dart';
+import 'package:proxypin/ui/mobile/setting/mcp_client_config.dart';
+import 'package:proxypin/utils/ip.dart';
 
-/// MCP 服务设置页：对齐第三方 MCP 界面（端口/自启动/连接信息/JSON配置/启动停止）。
-class McpPageMobile extends StatefulWidget {
-  const McpPageMobile({super.key});
+/// 移动端 MCP 设置：本机或局域网内的 AI 客户端可选择是否通过 Bearer token 连接。
+///
+/// @author wanghongen
+class MobileMcpSetting extends StatefulWidget {
+  final ProxyServer proxyServer;
+
+  const MobileMcpSetting({super.key, required this.proxyServer});
 
   @override
-  State<McpPageMobile> createState() => _McpPageMobileState();
+  State<MobileMcpSetting> createState() => _MobileMcpSettingState();
 }
 
-class _McpPageMobileState extends State<McpPageMobile> {
-  McpManager? _manager;
-  bool _running = false;
-  final _portController = TextEditingController();
-  late bool _autoStart = false;
+class _MobileMcpSettingState extends State<MobileMcpSetting> {
+  final AppConfiguration cfg = AppConfiguration.current!;
+
+  bool _busy = false;
+  String? _error;
+
+  /// 本机 LAN IP，进入页面时异步获取
+  String? _lanIp;
+
+  AppLocalizations get l => AppLocalizations.of(context)!;
 
   @override
   void initState() {
     super.initState();
-    _init();
+    if (cfg.mcpBindAddress == McpListenOptions.anyAddress) _refreshIp();
   }
 
-  @override
-  void dispose() {
-    _portController.dispose();
-    super.dispose();
+  Future<void> _refreshIp() async {
+    var ip = await localIp(readCache: false);
+    if (mounted) setState(() => _lanIp = ip);
   }
 
-  Future<void> _init() async {
-    _manager = await McpManager.instance;
-    final config = _manager!.config;
-    _portController.text = '${config.port}';
+  bool get _running => McpService.instance.isRunning;
+
+  bool get _lanMode => _running ? McpService.instance.lanMode : cfg.mcpBindAddress == McpListenOptions.anyAddress;
+
+  String? get _loopbackEndpoint {
+    var port = McpService.instance.port;
+    return port == null ? null : 'http://${McpListenOptions.loopbackAddress}:$port/mcp';
+  }
+
+  String? get _lanEndpoint {
+    var ip = _lanIp;
+    var port = McpService.instance.port;
+    if (ip == null || port == null) return null;
+    return 'http://$ip:$port/mcp';
+  }
+
+  String? get _endpoint => _lanMode ? _lanEndpoint : _loopbackEndpoint;
+
+  bool get _authEnabled => McpService.instance.token != null;
+
+  /// 运行中的服务重启后需回填抓包列表，避免配置变更后历史请求对 AI 不可见。
+  Future<void> _restartIfRunning() async {
+    if (!_running) return;
+    await McpService.instance.stop();
+    McpService.instance.attach(widget.proxyServer, existing: MobileApp.container.source);
+    await McpService.instance.start(cfg);
+  }
+
+  Future<void> _changeAuthEnabled(bool enabled) async {
+    if (enabled == cfg.mcpAuthEnabled) return;
     setState(() {
-      _autoStart = config.autoStart;
-      _running = _manager!.isRunning;
+      _busy = true;
+      _error = null;
     });
-  }
-
-  void _refresh() {
-    if (!mounted) return;
-    setState(() {
-      _running = _manager?.isRunning ?? false;
-    });
-  }
-
-  Future<void> _toggleServer() async {
-    final manager = _manager;
-    if (manager == null) return;
-    if (manager.isRunning) {
-      await manager.stop();
-      if (!mounted) return;
-      FlutterToastr.show('MCP 服务已停止', context);
-    } else {
-      final ok = await manager.start();
-      if (!mounted) return;
-      FlutterToastr.show(ok ? 'MCP 服务已启动 (端口 ${manager.config.port})' : '启动失败，请检查端口', context);
-    }
-    _refresh();
-  }
-
-  Future<void> _savePort() async {
-    final manager = _manager;
-    if (manager == null) return;
-    final text = _portController.text.trim();
-    final port = int.tryParse(text);
-    if (port == null || port < 1024 || port > 65535) {
-      if (!mounted) return;
-      FlutterToastr.show('请输入有效端口 (1024-65535)', context);
-      _portController.text = '${manager.config.port}';
-      return;
-    }
-    await manager.setPort(port);
-    if (!mounted) return;
-    FlutterToastr.show('端口已保存（重启服务后生效）', context);
-  }
-
-  Future<void> _toggleAutoStart(bool v) async {
-    final manager = _manager;
-    if (manager == null) return;
-    setState(() => _autoStart = v);
-    await manager.setAutoStart(v);
-  }
-
-  Future<void> _copyConfig() async {
-    final manager = _manager;
-    if (manager == null) return;
-    final json = jsonEncode({
-      'mcpServers': {
-        'proxypin': {'url': 'http://127.0.0.1:${manager.config.port}/mcp'}
-      }
-    });
+    cfg.mcpAuthEnabled = enabled;
+    cfg.flushConfig();
     try {
-      await Clipboard.setData(ClipboardData(text: json));
-      if (!mounted) return;
-      FlutterToastr.show('MCP 配置已复制', context);
+      await _restartIfRunning();
     } catch (e) {
-      if (!mounted) return;
-      FlutterToastr.show('复制失败', context);
+      _error = '${l.mcpStartFailed}: $e';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _toggle(bool enabled) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    cfg.mcpEnabled = enabled;
+    if (enabled) {
+      McpService.instance.attach(widget.proxyServer, existing: MobileApp.container.source);
+    }
+    try {
+      if (enabled) {
+        await McpService.instance.start(cfg);
+      } else {
+        await McpService.instance.stop();
+      }
+    } catch (e) {
+      cfg.mcpEnabled = false;
+      _error = '${l.mcpStartFailed}: $e';
+    }
+    cfg.flushConfig();
+    if (mounted) {
+      setState(() => _busy = false);
+      // 启动后实际端口才可用，局域网模式下刷新一次 IP 展示
+      if (_lanMode) _refreshIp();
     }
   }
 
-  Widget _section(List<Widget> tiles) => Card(
-        color: Colors.transparent,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-            side: BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: 0.13)),
-            borderRadius: BorderRadius.circular(10)),
-        child: Column(children: tiles),
-      );
+  /// 修改监听地址：停止时仅保存，运行中重启服务使新地址生效。
+  Future<void> _changeBindAddress(String address) async {
+    if (address == cfg.mcpBindAddress) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    cfg.mcpBindAddress = address;
+    cfg.flushConfig();
+    try {
+      await _restartIfRunning();
+    } catch (e) {
+      _error = '${l.mcpStartFailed}: $e';
+    }
+    if (mounted) {
+      setState(() => _busy = false);
+      if (_lanMode) _refreshIp();
+    }
+  }
 
-  Widget _infoRow(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 130, child: Text(label, style: TextStyle(fontSize: 13, color: Colors.grey.shade600))),
-            Expanded(child: SelectableText(value, style: const TextStyle(fontSize: 13))),
-          ],
-        ),
-      );
+  /// 重置 token：重新生成并在运行中重启 HTTP 服务，旧令牌立即失效
+  Future<void> _regenerateToken() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    cfg.mcpToken = McpService.generateToken();
+    cfg.flushConfig();
+    try {
+      await _restartIfRunning();
+    } catch (e) {
+      _error = '${l.mcpStartFailed}: $e';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// 修改固定监听端口：校验通过后写入配置，运行中则重启服务使新端口生效
+  Future<void> _editPort() async {
+    var newPort = await PortEditDialog.show(
+      context,
+      initialPort: cfg.mcpPort ?? McpService.defaultPort,
+      defaultPort: McpService.defaultPort,
+    );
+    if (newPort == null || newPort == (cfg.mcpPort ?? McpService.defaultPort)) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    cfg.mcpPort = newPort;
+    cfg.flushConfig();
+    try {
+      await _restartIfRunning();
+    } catch (e) {
+      _error = '${l.mcpStartFailed}: $e';
+    }
+    if (mounted) {
+      setState(() => _busy = false);
+      if (_lanMode) _refreshIp();
+    }
+  }
+
+  void _copy(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.copied), duration: const Duration(seconds: 2)));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final manager = _manager;
-    final port = manager?.config.port ?? 9010;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    var theme = Theme.of(context);
+    var cs = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('MCP Server', style: TextStyle(fontSize: 18)),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            icon: Icon(_running ? Icons.stop_circle_outlined : Icons.play_circle_outline),
-            tooltip: _running ? '停止服务' : '启动服务',
-            onPressed: _toggleServer,
-          ),
-        ],
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(42),
+        child: AppBar(
+          title: Text(l.mcpService, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w400)),
+          centerTitle: true,
+        ),
       ),
       body: ListView(padding: const EdgeInsets.all(12), children: [
-        // 运行状态徽章
-        Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            margin: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              color: (_running ? Colors.green : Colors.grey).withValues(alpha: isDark ? 0.2 : 0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _running ? Colors.green : Colors.grey,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  _running ? '正在运行，端口 $port' : '服务未启动',
-                  style: TextStyle(
-                      fontSize: 13, color: _running ? Colors.green : Colors.grey.shade600),
-                ),
-              ],
-            ),
+        _card([
+          SwitchListTile(
+            value: _running,
+            onChanged: _busy ? null : _toggle,
+            activeThumbColor: cs.primary,
+            title: Text(l.mcpEnable),
+            subtitle:
+                Text(l.mcpServiceDescribe, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
           ),
-        ),
-
-        // 端口 + 自启动
-        _section([
-          ListTile(
-            leading: const Icon(Icons.numbers),
-            title: const Text('端口号', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('停止服务后可修改端口', style: TextStyle(fontSize: 12)),
-            trailing: SizedBox(
-              width: 90,
-              child: TextField(
-                controller: _portController,
-                keyboardType: TextInputType.number,
-                style: const TextStyle(fontSize: 14),
-                decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
-                onSubmitted: (_) => _savePort(),
-              ),
-            ),
-            onTap: _savePort,
-          ),
-          Divider(height: 0, thickness: 0.3, color: Theme.of(context).dividerColor.withValues(alpha: 0.22)),
-          ListTile(
-            leading: const Icon(Icons.autorenew),
-            title: const Text('App 启动时自动开启 MCP 服务', style: TextStyle(fontSize: 15)),
-            trailing: SwitchWidget(value: _autoStart, onChanged: _toggleAutoStart, scale: 0.8),
-          ),
-        ]),
-        const SizedBox(height: 12),
-
-        // 连接信息
-        _section([
-          const ListTile(
-            leading: Icon(Icons.link),
-            title: Text('连接信息', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(children: [
-              _infoRow('Streamable HTTP (推荐)', 'http://127.0.0.1:$port/mcp'),
-              _infoRow('SSE Endpoint (旧版)', 'http://127.0.0.1:$port/sse'),
-              _infoRow('Health Check', 'http://127.0.0.1:$port/health'),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 12),
-
-        // MCP 配置 JSON
-        _section([
-          const ListTile(
-            leading: Icon(Icons.code),
-            title: Text('MCP 配置 (JSON)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-            trailing: Icon(Icons.copy, size: 20),
-          ),
+          if (_busy) const LinearProgressIndicator(minHeight: 2),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: SelectableText(
-              jsonEncode({
-                'mcpServers': {
-                  'proxypin': {'url': 'http://127.0.0.1:$port/mcp'}
-                }
-              }),
-              style: TextStyle(fontSize: 13, fontFamily: 'monospace', color: isDark ? Colors.greenAccent.shade200 : Colors.blueGrey.shade800),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(onPressed: _copyConfig, child: const Text('复制配置')),
+            child: _statusRow(cs),
           ),
         ]),
-        const SizedBox(height: 20),
-
-        // 启动/停止主按钮
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: FilledButton.icon(
-            icon: Icon(_running ? Icons.stop : Icons.play_arrow),
-            label: Text(_running ? '停止服务' : '启动服务'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
-              backgroundColor: _running ? Colors.red.withValues(alpha: 0.8) : null,
+        const SizedBox(height: 12),
+        _card([
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.settings_ethernet_rounded, color: cs.primary),
+            title: Text(l.mcpListenAddress, style: const TextStyle(fontSize: 14)),
+            subtitle: Text(
+              l.mcpListenAddressDescribe,
+              style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant, height: 1.4),
             ),
-            onPressed: _toggleServer,
+            trailing: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: cfg.mcpBindAddress,
+                isDense: true,
+                items: const [
+                  DropdownMenuItem(
+                    value: McpListenOptions.loopbackAddress,
+                    child: Text(McpListenOptions.loopbackAddress),
+                  ),
+                  DropdownMenuItem(
+                    value: McpListenOptions.anyAddress,
+                    child: Text(McpListenOptions.anyAddress),
+                  ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (address) {
+                        if (address != null) _changeBindAddress(address);
+                      },
+              ),
+            ),
           ),
+        ]),
+        const SizedBox(height: 12),
+        _card([
+          SwitchListTile(
+            value: cfg.mcpAuthEnabled,
+            onChanged: _busy ? null : _changeAuthEnabled,
+            activeThumbColor: cs.primary,
+            title: Text(l.mcpAuthEnabled, style: const TextStyle(fontSize: 14)),
+            subtitle:
+                Text(l.mcpAuthEnabledDescribe, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (_running) ...[
+          _card([
+            ListTile(
+              dense: true,
+              leading: Icon(_lanMode ? Icons.lan_outlined : Icons.smartphone_rounded, color: cs.primary),
+              title: Text(l.mcpEndpoint, style: const TextStyle(fontSize: 14)),
+              subtitle: SelectableText(
+                _endpoint ?? '…',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+              ),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: l.edit,
+                  icon: const Icon(Icons.edit_rounded, size: 19),
+                  onPressed: _busy ? null : _editPort,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy_all_rounded, size: 19),
+                  onPressed: _endpoint == null ? null : () => _copy(_endpoint!),
+                ),
+              ]),
+            ),
+            if (_authEnabled) ...[
+              Divider(height: 0, thickness: 0.3, color: theme.dividerColor.withValues(alpha: 0.22)),
+              ListTile(
+                dense: true,
+                leading: Icon(Icons.key_rounded, color: cs.primary),
+                title: Text(l.mcpAccessToken, style: const TextStyle(fontSize: 14)),
+                subtitle: SelectableText(
+                  McpService.instance.token ?? '',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+                ),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: l.mcpRegenerateToken,
+                    icon: const Icon(Icons.refresh_rounded, size: 19),
+                    onPressed: _busy ? null : _regenerateToken,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_all_rounded, size: 19),
+                    onPressed: () {
+                      var t = McpService.instance.token;
+                      if (t != null) _copy(t);
+                    },
+                  ),
+                ]),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 12),
+          _card([
+            if (_lanMode) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Text(l.mcpLanGuide, style: TextStyle(fontSize: 12.5, height: 1.5, color: cs.onSurfaceVariant)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+                child: Text(l.mcpOneClick,
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: cs.primary)),
+              ),
+              _commandBlock(cs, 'macOS / Linux', _oneClickSh()),
+              _commandBlock(cs, 'Windows (PowerShell)', _oneClickPs1()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(l.mcpOneClickHint, style: TextStyle(fontSize: 11, height: 1.5, color: cs.onSurfaceVariant)),
+              ),
+            ],
+            _commandBlock(cs, 'Claude Code', _claudeCommand()),
+            _commandBlock(cs, 'Codex', _codexCommand()),
+            _otherClientsBlock(cs),
+            if (_authEnabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child:
+                    Text(l.mcpLanTokenNote, style: TextStyle(fontSize: 11.5, height: 1.5, color: cs.onSurfaceVariant)),
+              ),
+          ]),
+          const SizedBox(height: 12),
+        ],
+        _card([
+          SwitchListTile(
+            value: cfg.mcpRedactEnabled,
+            activeThumbColor: cs.primary,
+            onChanged: (v) {
+              setState(() => cfg.mcpRedactEnabled = v);
+              cfg.flushConfig();
+            },
+            title: Text(l.mcpRedact, style: const TextStyle(fontSize: 14)),
+            subtitle:
+                Text(l.mcpRedactDescribe, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, height: 1.4)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        _card([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+            child:
+                Text(l.mcpAboutTitle, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cs.onSurface)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+            child: Text(l.mcpAboutText, style: TextStyle(fontSize: 12, height: 1.5, color: cs.onSurfaceVariant)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        _card([
+          InkWell(
+            onTap: () => openMcpDoc(context),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              child: Row(children: [
+                Icon(Icons.open_in_new_rounded, size: 18, color: cs.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(l.mcpLearnMore, style: TextStyle(fontSize: 14, color: cs.primary)),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: cs.onSurfaceVariant),
+              ]),
+            ),
+          ),
+        ]),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.errorContainer.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(Icons.error_outline_rounded, size: 17, color: cs.error),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_error!, style: TextStyle(fontSize: 12, color: cs.onErrorContainer, height: 1.4))),
+            ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _statusRow(ColorScheme cs) {
+    var color = _running ? const Color(0xFF34C759) : cs.onSurfaceVariant;
+    var icon = _running ? Icons.check_circle_rounded : Icons.cancel_outlined;
+    var label = _running ? l.statusRunning : l.statusStopped;
+    return Row(children: [
+      Icon(icon, size: 16, color: color),
+      const SizedBox(width: 6),
+      Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: color)),
+    ]);
+  }
+
+  Widget _card(List<Widget> children) {
+    var theme = Theme.of(context);
+    return Card(
+      color: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+          side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.13)), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
+  }
+
+  String _claudeCommand() => McpMobileClientConfig.claudeCommand(
+        endpoint: _endpoint ?? '',
+        token: McpService.instance.token,
+      );
+
+  /// Codex 远程 MCP 的 token 必须通过环境变量传入（CLI 不支持 --header）
+  String _codexCommand() => McpMobileClientConfig.codexCommand(
+        endpoint: _endpoint ?? '',
+        token: McpService.instance.token,
+      );
+
+  /// 电脑端一键配置（macOS/Linux）：拉取手机下发的 shell 脚本并执行，
+  /// 自动探测并配置已安装的 Claude Code / Codex / Cursor / Gemini CLI。
+  String _oneClickSh() => McpMobileClientConfig.oneClickShell(
+        endpoint: _lanEndpoint ?? '',
+        token: McpService.instance.token,
+      );
+
+  /// 电脑端一键配置（Windows PowerShell）
+  String _oneClickPs1() => McpMobileClientConfig.oneClickPowershell(
+        endpoint: _lanEndpoint ?? '',
+        token: McpService.instance.token,
+      );
+
+  /// 通用 Streamable HTTP 配置（mcpServers JSON），覆盖 Cursor / Cline / Gemini CLI /
+  /// Cherry Studio / VS Code Copilot 等所有支持 HTTP 传输的 MCP 客户端。
+  String _genericHttpConfig() => McpMobileClientConfig.genericHttpConfig(
+        endpoint: _endpoint ?? '',
+        token: McpService.instance.token,
+      );
+
+  Widget _commandBlock(ColorScheme cs, String name, String command) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text(name, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.primary)),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => _copy(command),
+            icon: const Icon(Icons.copy_all_rounded, size: 15),
+            label: Text(l.copy, style: const TextStyle(fontSize: 12.5)),
+          ),
+        ]),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SelectableText(command, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.4)),
         ),
+      ]),
+    );
+  }
+
+  /// 其他 AI 客户端：通用 Streamable HTTP JSON 配置
+  Widget _otherClientsBlock(ColorScheme cs) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text(l.mcpOtherClients, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.primary)),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => _copy(_genericHttpConfig()),
+            icon: const Icon(Icons.copy_all_rounded, size: 15),
+            label: Text(l.copy, style: const TextStyle(fontSize: 12.5)),
+          ),
+        ]),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SelectableText(_genericHttpConfig(),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, height: 1.4)),
+        ),
+        if (_authEnabled)
+          Padding(
+            padding: const EdgeInsets.only(top: 6, right: 8),
+            child: Text(l.mcpOtherClientsHint, style: TextStyle(fontSize: 11, height: 1.5, color: cs.onSurfaceVariant)),
+          ),
       ]),
     );
   }

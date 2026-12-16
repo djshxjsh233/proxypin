@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'merge-*']
   workflow_dispatch:
 
 jobs:
@@ -35,19 +35,62 @@ jobs:
           flutter --version
           flutter config --no-analytics
 
-      - name: Resolve dependencies
-        run: flutter pub get
+      - name: Resolve dependencies (latest compatible stable)
+        run: flutter pub upgrade
 
-      - name: Build Android APK (release)
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        run: flutter test
+
+      - name: Restore fixed release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          flutter build apk --release --target-platform android-arm64,android-arm,android-x64
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "release signing secrets missing, refusing debug fallback"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/proxypin-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=proxypin-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
 
-      - name: List output
-        run: ls -la build/app/outputs/flutter-apk/ || true
+      - name: Build Android APK (release, arm64)
+        run: flutter build apk --release --target-platform android-arm64
 
-      - name: Upload APK
+      - name: Verify signing fingerprint
+        run: |
+          APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
+          echo "APK=$APK"
+          ls -la "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256 digest"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: proxypin-android
-          path: |
-            build/app/outputs/flutter-apk/*.apk
+          path: build/app/outputs/flutter-apk/*.apk
+
+      - name: Publish Release (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          TAG="v$VERSION"
+          APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "proxypin $TAG" \
+              --notes "合并上游 v1.4.2 + 自研 MCP 工具集 + 新增功能 MCP 工具。固定签名，可覆盖安装。"
+          fi

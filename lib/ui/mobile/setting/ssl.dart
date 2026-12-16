@@ -28,8 +28,10 @@ import 'package:proxypin/network/util/crts.dart';
 import 'package:proxypin/network/util/logger.dart';
 import 'package:proxypin/storage/local_storage.dart';
 import 'package:proxypin/storage/shared_preference_keys.dart';
+import 'package:proxypin/ui/component/legacy_ca_chain_setting.dart';
 import 'package:proxypin/ui/component/utils.dart';
 import 'package:proxypin/ui/mobile/menu/drawer.dart';
+import 'package:proxypin/ui/mobile/setting/client_cert.dart';
 import 'package:proxypin/utils/lang.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -76,6 +78,11 @@ class _MobileSslState extends State<MobileSslWidget> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _clearLegacyChain() async {
+    await widget.proxyServer.configuration.clearLegacyChain();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -133,6 +140,14 @@ class _MobileSslState extends State<MobileSslWidget> {
                     if (Platform.isIOS && !_trusted) _refreshStatus();
                   });
                 }),
+            Divider(height: 0, thickness: 0.3, color: dividerColor),
+            // 客户端证书 (mTLS)
+            ListTile(
+                title: Text(localizations.clientCertificate),
+                trailing: const Icon(Icons.keyboard_arrow_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MobileClientCertPage()))),
+            Divider(height: 0, thickness: 0.3, color: dividerColor),
+            LegacyCaChainSetting(configuration: widget.proxyServer.configuration),
           ]),
           const SizedBox(height: 12),
           // Export options
@@ -164,6 +179,7 @@ class _MobileSslState extends State<MobileSslWidget> {
                   showConfirmDialog(context, title: localizations.generateCA, content: localizations.generateCADescribe,
                       onConfirm: () async {
                     await CertificateManager.generateNewRootCA();
+                    await _clearLegacyChain();
                     if (context.mounted) FlutterToastr.show(localizations.success, context);
                     if (Platform.isIOS) _refreshStatus();
                   });
@@ -176,6 +192,7 @@ class _MobileSslState extends State<MobileSslWidget> {
                       title: localizations.resetDefaultCA,
                       content: localizations.resetDefaultCADescribe, onConfirm: () async {
                     await CertificateManager.resetDefaultRootCA();
+                    await _clearLegacyChain();
                     if (context.mounted) FlutterToastr.show(localizations.success, context);
                     if (Platform.isIOS) _refreshStatus();
                   });
@@ -185,8 +202,8 @@ class _MobileSslState extends State<MobileSslWidget> {
   }
 
   void importPk12() async {
-    FilePickerResult? result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['p12', 'pfx']);
-    if (result == null || !mounted) return;
+    final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['p12', 'pfx']);
+    if (file == null || !mounted) return;
     //entry password
     showDialog(
         context: context,
@@ -207,9 +224,10 @@ class _MobileSslState extends State<MobileSslWidget> {
               TextButton(onPressed: () => Navigator.pop(context), child: Text(localizations.cancel)),
               TextButton(
                 onPressed: () async {
-                  var bytes = await result.files.single.xFile.readAsBytes();
+                  var bytes = await file.xFile.readAsBytes();
                   try {
                     await CertificateManager.importPkcs12(bytes, password);
+                    await _clearLegacyChain();
                     if (context.mounted) {
                       FlutterToastr.show(localizations.success, context);
                       Navigator.pop(context);
@@ -271,7 +289,7 @@ class _MobileSslState extends State<MobileSslWidget> {
 
     bytes ??= await file!.readAsBytes();
 
-    String? outputFile =
+    final outputFile =
         await FilePicker.saveFile(dialogTitle: 'Please select the path to save:', fileName: name, bytes: bytes);
 
     if (outputFile != null && mounted) {
@@ -402,7 +420,7 @@ class _AndroidCaInstallState extends State<AndroidCaInstall> with SingleTickerPr
 
   void _downloadCert(String name) async {
     var caFile = await CertificateManager.certificateFile();
-    String? outputFile = await FilePicker.saveFile(
+    final outputFile = await FilePicker.saveFile(
         dialogTitle: 'Please select the path to save:', fileName: name, bytes: await caFile.readAsBytes());
 
     if (outputFile != null && mounted) {
