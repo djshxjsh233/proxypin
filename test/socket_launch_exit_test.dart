@@ -51,15 +51,18 @@ Future<String> _requestAppExit(WidgetTester tester) async {
 Future<List<String>> _mountLaunch(WidgetTester tester, ProxyServer server) async {
   const windowChannel = MethodChannel('window_manager');
   const proxyChannel = MethodChannel('com.proxypin/windows_proxy');
+  const trayChannel = MethodChannel('tray_manager');
   final messenger = tester.binding.defaultBinaryMessenger;
   final proxyCalls = <String>[];
   messenger.setMockMethodCallHandler(windowChannel, (_) async => true);
+  messenger.setMockMethodCallHandler(trayChannel, (_) async => true);
   messenger.setMockMethodCallHandler(proxyChannel, (call) async {
     proxyCalls.add(call.method);
     return null;
   });
   addTearDown(() {
     messenger.setMockMethodCallHandler(windowChannel, null);
+    messenger.setMockMethodCallHandler(trayChannel, null);
     messenger.setMockMethodCallHandler(proxyChannel, null);
   });
 
