@@ -75,17 +75,11 @@ void main() async {
       ..body = rawBody.codeUnits;
 
     await tester.pumpWidget(_wrap(HttpBodyWidget(httpMessage: message)));
-    // 单行约 4 万字符、低于超长行阈值：Text tab 保持旧高亮组件。旧路径先用前 1 万字符
-    // 预览挂载，需等到异步格式化完成、全文就绪后再断言展示的是未格式化原文。
-    for (var i = 0; i < 30; i++) {
-      final widgets = find.byType(HighlightTextWidget).evaluate();
-      if (widgets.isNotEmpty &&
-          tester.widget<HighlightTextWidget>(find.byType(HighlightTextWidget).first).text == rawBody) {
-        break;
-      }
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(tester.widget<HighlightTextWidget>(find.byType(HighlightTextWidget).first).text, rawBody);
+    // Text tab 走 code_forge，展示未格式化原文。
+    await waitForCodeForge(tester);
+    expect(
+        tester.state<CodeForgeReadOnlyViewerState>(find.byType(CodeForgeReadOnlyViewer)).controller!.text,
+        rawBody);
 
     await tester.tap(find.text('HTML'));
     await tester.pump();
