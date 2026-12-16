@@ -211,11 +211,15 @@ class _VirtualizedHighlightTextState extends State<VirtualizedHighlightText> {
 
   void _scheduleScrollToCurrentMatch(HighlightTextDocument document) {
     final requestId = ++_scrollRequestId;
+    // 等两帧：搜索激活时 chunkLines 会从大块切到逐行，列表 itemCount 变化后
+    // 需要一帧完成新布局，jumpTo 才不会被旧布局吞掉。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || requestId != _scrollRequestId) {
-        return;
-      }
-      _scrollToCurrentMatch(document, requestId);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || requestId != _scrollRequestId) {
+          return;
+        }
+        _scrollToCurrentMatch(document, requestId);
+      });
     });
   }
 
