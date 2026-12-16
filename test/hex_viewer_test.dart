@@ -382,6 +382,8 @@ void main() async {
       final editorRect = tester.getRect(find.byType(CodeForge));
       final start = editorRect.topLeft + const Offset(300, 30);
       final gesture = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+      // 移动端拖拽选字需先长按激活选区（code_forge 500ms 选词定时器）
+      await tester.pump(const Duration(milliseconds: 600));
       for (final delta in [const Offset(60, 40), const Offset(120, 80), const Offset(180, 120), const Offset(240, 160)]) {
         await gesture.moveTo(start + delta);
         await tester.pump(const Duration(milliseconds: 50));
