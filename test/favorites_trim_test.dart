@@ -47,7 +47,7 @@ void main() {
     final favorite = Favorite(request, response: response);
 
     for (int i = 0; i < 120; i++) {
-      final frame = _frame(i, fromClient: i.isEven, payloadBytes: 3 * 1024);
+      final frame = _frame(i, fromClient: i.isEven, payloadBytes: 16 * 1024);
       if (i.isEven) {
         request.messages.add(frame);
       } else {
